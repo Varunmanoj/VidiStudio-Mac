@@ -39,3 +39,26 @@ class SettingsModelPickerTests(unittest.TestCase):
             self.assertTrue(rows)
             subprocess.run([str(program), *(row[field] for row in rows for field in ('id', 'stage'))],
                            check=True)
+
+    def test_editor_requires_verification_for_the_current_developer_key(self):
+        model = (ROOT / 'VidiStudio/StudioModel.swift').read_text()
+        online = (ROOT / 'VidiStudio/OnlineRequirements.swift').read_text()
+        harness = (ROOT / 'tests/developer_editor_harness.swift').read_text()
+        for marker, source, name in [
+            ('// AI_CONNECTION', online, 'enum AIConnection:'),
+            ('// REQUIRES_KEY', model, '    private var developerKeyRequired:'),
+            ('// CONFIGURED', model, '    private var configuredAIConnections:'),
+            ('// READY', model, '    private var readyAIConnections:'),
+            ('// BLOCKED', model, '    var isAIProcessingBlocked:'),
+        ]:
+            implementation = declaration(source, name).replace('DeveloperKeyVerification.shared', 'verification')
+            harness = harness.replace(marker, implementation)
+        with tempfile.TemporaryDirectory() as directory:
+            folder = Path(directory)
+            source = folder / 'EditorTests.swift'
+            executable = folder / 'editor-tests'
+            source.write_text(harness)
+            subprocess.run(['xcrun', 'swiftc', '-parse-as-library', '-module-cache-path', str(folder / 'modules'),
+                            str(ROOT / 'VidiStudio/DeveloperKeyVerification.swift'), str(source), '-o', str(executable)],
+                           check=True)
+            subprocess.run([str(executable)], check=True)

@@ -329,7 +329,7 @@ struct GeminiAPISettingsView: View {
                     }
                     .onAppear { apiKey = studio.settings.apiKey }
                     .onChange(of: apiKey) { _, newValue in
-                        studio.settings.apiKey = newValue
+                        studio.setDeveloperApiKey(newValue)
                         keyDebounceTask?.cancel()
                         let trimmed = newValue.trimmingCharacters(in: .whitespacesAndNewlines)
                         guard !trimmed.isEmpty else {

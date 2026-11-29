@@ -1449,9 +1449,9 @@ struct ProjectEditorWindow: View {
                         .foregroundStyle(.orange)
                         .imageScale(.medium)
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(studio.settings.aiProvider == "vertex" ? "Vertex AI connection required" : "Gemini API Key Required")
+                        Text(studio.settings.aiProvider == "vertex" ? "Vertex AI connection required" : "Verified Gemini API Key Required")
                             .font(.subheadline.bold())
-                        Text(studio.settings.aiProvider == "vertex" ? "Connect Vertex AI in Settings to enable video analysis." : "Enter your Gemini API key in Settings to enable video transcription, summaries, audio descriptions, and Gemini features.")
+                        Text(studio.settings.aiProvider == "vertex" ? "Connect Vertex AI in Settings to enable video analysis." : "Verify your Gemini Developer API key in Settings > AI to enable AI features.")
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }

@@ -1736,14 +1736,6 @@ final class StudioModel {
     var settings = StudioSettings() {
         didSet {
             if settings.aiProvider != oldValue.aiProvider || settings.vertexAuth != oldValue.vertexAuth || settings.vertexProject != oldValue.vertexProject { aiServiceIssue = nil }
-            if settings.apiKey != oldValue.apiKey {
-                aiServiceIssue = nil
-                apiKeyVerified = nil
-                apiKeyVerificationMessage = nil
-                apiKeyCheckFailureMessage = nil
-                availableGeminiModels = []
-                geminiModelsLoaded = false
-            }
             guard settingsPersistenceEnabled, !applyingExternalSettings, settings != oldValue else { return }
             persistSettings(reloadProjects: settings.libraryPath != oldValue.libraryPath)
         }
@@ -1907,24 +1899,28 @@ final class StudioModel {
     private var vertexProjectRestricted: Bool {
         (settings.vertexConnected && settings.vertexProject.isEmpty) || VertexProjectAvailability.shared.blocks(settings.vertexProject)
     }
-    var isAIProcessingBlocked: Bool { (vertexProjectRestricted || aiServiceIssue != nil) && readyAIConnections.isEmpty }
+    private var developerKeyRequired: Bool {
+        activeAIConnection == .developer && !DeveloperKeyVerification.shared.accepts(settings.apiKey)
+    }
+    var isAIProcessingBlocked: Bool { (developerKeyRequired || vertexProjectRestricted || aiServiceIssue != nil) && readyAIConnections.isEmpty }
     var apiKeyVerificationMessage: String? = nil
     var activeAIConnection: AIConnection { AIConnection(provider: settings.aiProvider, authentication: settings.vertexAuth) }
     private var configuredAIConnections: [AIConnection] {
         AIConnection.allCases.filter { connection in
             switch connection {
-            case .developer: !settings.apiKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && apiKeyVerified != false
+            case .developer: DeveloperKeyVerification.shared.accepts(settings.apiKey)
             case .googleSignIn: settings.vertexConnected
             case .express: KeychainStore.vertex.containsValue()
             }
         }
     }
     private var readyAIConnections: [AIConnection] {
-        configuredAIConnections.filter {
+        guard !developerKeyRequired else { return [] }
+        return configuredAIConnections.filter {
             $0.usable(active: activeAIConnection, restrictedVertexProject: vertexProjectRestricted, activeServiceFailed: aiServiceIssue != nil)
         }
     }
-    var hasApiKey: Bool { !settings.apiKey.isEmpty || !configuredAIConnections.isEmpty }
+    var hasApiKey: Bool { !developerKeyRequired && !configuredAIConnections.isEmpty }
     var canUseGeminiNarration: Bool {
         readyAIConnections.contains { $0.supports(existingBucketVideo: false, narration: true) } && ConnectivityService.shared.available(.gemini)
     }
@@ -3020,6 +3016,7 @@ final class StudioModel {
     func loadGeminiModels() {
         guard settings.aiProvider != "vertex" else { return }
         guard !busy else { return }
+        DeveloperKeyVerification.shared.invalidate()
         geminiModelsLoaded = false
         guard settings.hasApiKey else {
             apiKeyVerified = nil
@@ -3058,9 +3055,21 @@ final class StudioModel {
         if activeAIConnection == .developer { checkGeminiApiKey() }
         else { execute("vertex-check") }
     }
+    func setDeveloperApiKey(_ value: String) {
+        guard value != settings.apiKey else { return }
+        DeveloperKeyVerification.shared.invalidate()
+        settings.apiKey = value
+        aiServiceIssue = nil
+        apiKeyVerified = nil
+        apiKeyVerificationMessage = nil
+        apiKeyCheckFailureMessage = nil
+        availableGeminiModels = []
+        geminiModelsLoaded = false
+    }
+
     func deleteGeminiApiKey() {
         guard settings.hasApiKey, !busy else { return }
-        settings.apiKey = ""
+        setDeveloperApiKey("")
         KeychainStore.delete()
         aiServiceIssue = nil
         apiKeyVerified = nil
@@ -3279,7 +3288,7 @@ final class StudioModel {
         if ready.contains(activeAIConnection) { return true }
         let fallback = activeAIConnection == .express && ready.contains(.googleSignIn) ? .googleSignIn : ready.first
         guard let connection = fallback else {
-            let message = requiresCloudAnalysis ? "Connect Vertex AI with Google sign-in in Settings > AI to analyze this Cloud Storage video."
+            let message = developerKeyRequired ? "Verify the Gemini Developer API key in Settings > AI." : requiresCloudAnalysis ? "Connect Vertex AI with Google sign-in in Settings > AI to analyze this Cloud Storage video."
                 : narration ? "Connect Gemini Developer API or sign in to Google for Vertex AI in Settings > AI to generate Gemini narration."
                 : aiServiceIssue?.message ?? "Connect an AI provider in Settings > AI."
             present(UserFacingIssue(title: "AI Connection Required", message: message), context: command)
@@ -3585,6 +3594,7 @@ final class StudioModel {
         }
         let isKeyCheck = command == "check-api-key" || command == "list-models"
         let checkedKey = settings.apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
+        let keyRevision = DeveloperKeyVerification.shared.revision
         var keyCheckGotVerdict = false
         var lastCopyAnnouncement: String?
         let cloudImport = command == "cloud-import" ? CloudImportActivity.shared.begin() : nil
@@ -3637,7 +3647,7 @@ final class StudioModel {
                     if event["narrationProvider"] as? String == "sarvam", sarvamKey == settings.sarvamApiKey, let status = event["sarvamKeyStatus"] as? String { settings.sarvamKeyStatus = status; sarvamKeyMessage = event["sarvamKeyMessage"] as? String ?? (status == "verified" ? "API key verified" : "") }
                     if event["failureKind"] as? String == "connectivity" { ConnectivityService.shared.check() }
                     if event["networkActive"] != nil { continue }
-                    if isKeyCheck && checkedKey != settings.apiKey.trimmingCharacters(in: .whitespacesAndNewlines) { continue }
+                    if isKeyCheck && (keyRevision != DeveloperKeyVerification.shared.revision || checkedKey != settings.apiKey.trimmingCharacters(in: .whitespacesAndNewlines)) { continue }
                     if event["keyStatus"] as? String == "missing" {
                         keyCheckGotVerdict = true
                         apiKeyVerified = nil
@@ -3672,11 +3682,12 @@ final class StudioModel {
                         }
                     }
                     if let text = event["screenText"] as? String { screenText = text; screenTimestamp = event["timestamp"] as? Double ?? 0 }
-                    if isKeyCheck, !eventIsError, let rawModels = event["models"] as? [[String: Any]] {
+                    if isKeyCheck, !eventIsError, event["keyValid"] as? Bool == true, let rawModels = event["models"] as? [[String: Any]] {
                         keyCheckGotVerdict = true
                         availableGeminiModels = rawModels.compactMap(GeminiModelOption.init(dictionary:))
                         geminiModelsLoaded = true
                         chooseAvailableGeminiModels()
+                        DeveloperKeyVerification.shared.accept(checkedKey, revision: keyRevision)
                         apiKeyVerified = true
                         apiKeyCheckFailureMessage = nil
                         aiServiceIssue = nil
@@ -3797,6 +3808,7 @@ final class StudioModel {
                         if command == "doctor" { engineCheckStatus = .failed(issue.message) }
                         if (detail.localizedCaseInsensitiveContains("api key not valid") || detail.localizedCaseInsensitiveContains("api_key_invalid") || detail.localizedCaseInsensitiveContains("invalid api key"))
                             && requestAIConnection == .developer && apiKey == settings.apiKey.trimmingCharacters(in: .whitespacesAndNewlines) {
+                            if keyRevision == DeveloperKeyVerification.shared.revision { DeveloperKeyVerification.shared.invalidate() }
                             apiKeyVerified = false
                             apiKeyVerificationMessage = detail
                             availableGeminiModels = []
@@ -3819,6 +3831,7 @@ final class StudioModel {
                     }
                     if (detail.localizedCaseInsensitiveContains("api key not valid") || detail.localizedCaseInsensitiveContains("api_key_invalid") || detail.localizedCaseInsensitiveContains("invalid api key"))
                         && requestAIConnection == .developer && apiKey == settings.apiKey.trimmingCharacters(in: .whitespacesAndNewlines) {
+                        if keyRevision == DeveloperKeyVerification.shared.revision { DeveloperKeyVerification.shared.invalidate() }
                         apiKeyVerified = false
                         apiKeyVerificationMessage = detail
                         availableGeminiModels = []

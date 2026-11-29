@@ -136,7 +136,7 @@ class ImportAssetsUI(unittest.TestCase):
     def test_ai_quota_pause_and_key_free_project_creation(self):
         self.assertIn('struct AIServiceIssue', MODEL)
         self.assertIn('aiServiceIssue = aiIssue', MODEL)
-        self.assertIn('hasValidApiKey: Bool { !readyAIConnections.isEmpty', MODEL)
+        self.assertIn('return !readyAIConnections.isEmpty && ConnectivityService.shared.available(.gemini)', MODEL)
         self.assertIn('case .googleSignIn: settings.vertexConnected', MODEL)
         self.assertIn('case .express: KeychainStore.vertex.containsValue()', MODEL)
         self.assertIn('guard authorizeAIConnection(for: command, project: target)', MODEL)
