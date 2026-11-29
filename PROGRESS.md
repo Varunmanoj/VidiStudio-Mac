@@ -4741,3 +4741,5 @@ A project save now retries an atomic replacement when a reader briefly locks the
 ## 2026-11-30 — Desktop release 1.0.471
 
 The Mac version and its Safari, Share and Finder extensions advance to 1.0.471 (build 471) alongside the Windows export cancellation change. The Mac app was signed and installed with its existing Apple Development team LLVWNNUV26.
+
+In the installed Mac 1.0.471 engine, the signal used by the editor’s Cancel action stopped active audio and web playback replacement exports. Compared all previous file contents by SHA-256, checked the project export list and checked staging cleanup. All three export-progress tests passed. The Mac media pipeline and 39 provider tests also passed.
