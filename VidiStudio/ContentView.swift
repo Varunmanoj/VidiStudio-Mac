@@ -3403,7 +3403,7 @@ struct ProjectEditor: View {
             isReadingFrame: readingFrameForSegment,
             readFrame: readFrameAction,
             canReanalyze: (!row.isDescription || project.canGenerateDescriptions) && !studio.busy && studio.canAnalyzeSelectedVideo,
-            hasApiKey: studio.hasApiKey,
+            hasApiKey: studio.hasApiKey && !studio.isAIProcessingBlocked,
             apiKeyVerified: studio.isApiKeyInvalid ? false : nil,
             reanalyze: { segment, hint in
                 studio.reanalyzeSegment(segment, hint: hint, isDescription: row.isDescription)

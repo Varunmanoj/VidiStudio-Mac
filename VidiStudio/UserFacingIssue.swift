@@ -73,7 +73,13 @@ struct UserFacingIssue: Equatable {
         return UserFacingIssue(title: "Project Already Exists", message: "\(subject) already exists\(name). \(nextStep)")
     }
 
+    static func disabledVertexAPI(_ diagnostic: String) -> UserFacingIssue? {
+        guard diagnostic.hasPrefix("The Vertex AI API is not enabled for ") else { return nil }
+        return UserFacingIssue(title: "Vertex AI API Not Enabled", message: diagnostic)
+    }
+
     static func vertexAccess(technicalDetails: String, connection: AIConnection?) -> UserFacingIssue? {
+        if let disabled = disabledVertexAPI(technicalDetails) { return disabled }
         let detail = technicalDetails.lowercased()
         guard detail.contains("permission_denied") || detail.contains("permission denied")
             || detail.contains("unauthenticated") || detail.hasPrefix("401 ") || detail.hasPrefix("403 ")

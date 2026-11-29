@@ -42,6 +42,12 @@ for kind in ["private-youtube-video", "youtube-video-access"] {
 }
 let refresh = UserFacingIssue.forEngine(command: "update-youtube-metadata", technicalDetails: YouTubeVideo.privateVideoMessage)
 precondition(refresh == .privateYouTubeRefreshSignIn && refresh.title == "YouTube Sign-In Required" && refresh.message == YouTubeVideo.privateRefreshSignInMessage)
+let disabled = "The Vertex AI API is not enabled for Google Cloud project 123456789. Enable aiplatform.googleapis.com in that project in Google Cloud Console, wait a few minutes, then use Test Connection in Settings > AI."
+for command in ["vertex-check", "generate-summary", "transcribe"] {
+    let issue = UserFacingIssue.forEngine(command: command, technicalDetails: disabled, connection: .googleSignIn)
+    precondition(issue.title == "Vertex AI API Not Enabled" && issue.message == disabled)
+    precondition(AIServiceIssue.detect(disabled, connection: .googleSignIn)?.message == disabled)
+}
 let vertex = UserFacingIssue.forEngine(command: "generate-summary", technicalDetails: denied, connection: .googleSignIn)
 precondition(vertex.title == "Vertex AI Access Needs Attention" && vertex.message.contains("Cloud project"))
 precondition(AIServiceIssue.detect(denied, connection: .googleSignIn)?.message == vertex.message)
@@ -99,6 +105,12 @@ foreach (var command in new[] { "transcribe", "generate-summary", "generate-ad-c
 }
 var refresh = new ProcessingException(YouTubeVideo.PrivateVideoMessage, command: "update-youtube-metadata");
 if (refresh.IssueTitle != "YouTube Details Could Not Be Refreshed" || refresh.Message != YouTubeVideo.PrivateRefreshSignInMessage) throw new Exception("Private metadata sign-in guidance missing");
+const string disabled = "The Vertex AI API is not enabled for Google Cloud project 123456789. Enable aiplatform.googleapis.com in that project in Google Cloud Console, wait a few minutes, then use Test Connection in Settings > AI.";
+foreach (var command in new[] { "vertex-check", "generate-summary", "transcribe" }) {
+    var issue = new ProcessingException(disabled, command: command, connection: AiConnection.GoogleSignIn);
+    if (issue.IssueTitle != "Vertex AI API Not Enabled" || issue.Message != disabled || AIServiceIssueDetector.Detect(disabled, AiConnection.GoogleSignIn)?.Message != disabled)
+        throw new Exception("Disabled Vertex API guidance was lost.");
+}
 var vertex = new ProcessingException(denied, command: "generate-summary", connection: AiConnection.GoogleSignIn);
 if (vertex.IsMediaAccessFailure || !vertex.Message.Contains("Cloud project") || AIServiceIssueDetector.Detect(denied, AiConnection.GoogleSignIn)?.Message != vertex.Message) throw new Exception("Vertex project guidance missing");
 if (!new ProcessingException(denied, command: "transcribe", connection: AiConnection.Express).Message.Contains("Vertex AI Express API key")) throw new Exception("Express key guidance missing");

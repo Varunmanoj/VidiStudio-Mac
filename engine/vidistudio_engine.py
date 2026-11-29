@@ -80,6 +80,9 @@ def config():
 
 
 def safe_error(exc):
+    disabled = vertex_ai.disabled_api_message(exc)
+    if disabled:
+        return disabled
     details = getattr(exc, 'details', None)
     if details:
         for d in details:
@@ -1872,10 +1875,10 @@ def validate_rendered_video(source, output):
         raise ValueError('Open-caption rendering reduced the source video bit depth.')
 
 
-def commit_export(project, relative, output, temporary, video_processing=None):
+def commit_export(project, relative, output, temporary, video_processing=None, *, preserve_bytes=False):
     """Atomically replace the configured export and keep one project-list entry."""
     emit('Checking exported file', exportProgress=0.96)
-    if output.suffix.lower() in ('.mov', '.mp4', '.m4v', '.m4a'):
+    if not preserve_bytes and output.suffix.lower() in ('.mov', '.mp4', '.m4v', '.m4a'):
         streams = probe(temporary).get('streams', [])
         def selected_tracks(kind):
             return [stream for stream in streams if stream.get('codec_type') == kind]
@@ -3093,11 +3096,28 @@ def validate_analysis_prerequisites(command, root, project):
     if command == 'generate-ad-cues' and not project['summary'].strip():
         raise ValueError('Generate the summary first.')
 
+def export_original_video(root, project, replace_existing=False):
+    """Save the local source video unchanged when no captions or AD are selected."""
+    if project.get('sourceType') == 'youtube' or not project.get('source'):
+        raise ValueError('Original video export requires a local source video.')
+    source = local(root, project['source'])
+    extension = source.suffix.lstrip('.').lower() or 'mp4'
+    relative, output, temporary = prepare_export_target(
+        root, project, 'Original Video', extension, replace_existing
+    )
+    try:
+        shutil.copyfile(source, temporary)
+        validate_video_stream_copy(source, temporary)
+        commit_export(project, relative, output, temporary, 'copied', preserve_bytes=True)
+    finally:
+        temporary.unlink(missing_ok=True)
+
+
 def dispatch_project(args, root, p):
     if args.command in ('cloud-upload','cloud-remove','cloud-rename'):
         return cloud_video.update(args, root, p, config(), SimpleNamespace(**globals()))
     core = SimpleNamespace(**globals())
-    local_exports = {'export-original-audio', 'export-described-audio', 'export-youtube-original-audio',
+    local_exports = {'export-original-video', 'export-original-audio', 'export-described-audio', 'export-youtube-original-audio',
                      'export-youtube-described-audio', 'combine-imported-audio'}
     if args.command in youtube_playback.VIDEO_EXPORTS or args.command in local_exports:
         view = youtube_playback.for_video_export(root, p, core)
@@ -3155,6 +3175,7 @@ def dispatch_project(args, root, p):
     elif args.command=='export-closed-caption-video': export_captioned_video(root,p,content=args.content,replace_existing=args.replace_existing,media_format=args.media_format)
     elif args.command=='export-dual-closed-caption-video': export_captioned_video(root,p,dual_closed=True,replace_existing=args.replace_existing,media_format=args.media_format)
     elif args.command=='export-open-caption-video': export_captioned_video(root,p,open_captions=True,content=args.content,replace_existing=args.replace_existing,media_format=args.media_format)
+    elif args.command=='export-original-video': export_original_video(root, p, args.replace_existing)
     elif args.command=='export-original-audio': export_program_audio(root,p,replace_existing=args.replace_existing,media_format=args.media_format)
     elif args.command=='export-described-audio': export_program_audio(root,p,described=True,allow_incomplete=args.allow_incomplete_narration,replace_existing=args.replace_existing,media_format=args.media_format)
     elif args.command=='export-youtube-described-audio': export_youtube_described_audio(root,p,replace_existing=args.replace_existing,media_format=args.media_format,ad_source=args.ad_source)
@@ -3405,7 +3426,7 @@ def main():
     parser.add_argument('--voice-search', default='')
     parser.add_argument('--smaller-ai-copy', action='store_true')
     parser.add_argument('--playback-copy', choices=['original','ai'])
-    parser.add_argument('command',choices=['regenerate-ai-copy','set-copy-playback','cloud-projects','cloud-delete-project-video','cloud-object-permissions','cloud-object-rename','cloud-object-delete','cloud-browse','cloud-preview','cloud-list','cloud-import','cloud-create','vertex-connect','vertex-adopt-google-signin','vertex-disconnect','vertex-check','cloud-upload','cloud-rename','cloud-remove','elevenlabs-settings','preview-sarvam-sample','check-sarvam-key','list-sarvam-models','normalize-speech','check-api-key','reanalyze-transcript-segment','undo-transcript','redo-transcript','reanalyze-segment','prepare-analysis-video','check-video-availability','cleanup-project','clear-generated','delete-generated','delete-segment-audio','list-models','list-voices','preview-tts','synthesize-speech','import-video','probe-video','generate-thumbnails','transcribe','generate-summary','generate-ad-cues','synthesize-tts','export-final-video','export-selectable-video','export-closed-audio-description-video','export-open-audio-description-video','export-closed-caption-video','export-dual-closed-caption-video','export-open-caption-video','export-original-audio','export-described-audio','export-youtube-described-audio','export-youtube-original-audio','download-youtube-audio','export-hls','save-cues','save-segments','save-summary','doctor','read-youtube-metadata','expire-youtube-cache',*parity.COMMANDS,*import_assets.COMMANDS,*audio_sources.COMMANDS,*language_results.COMMANDS,*youtube_playback.COMMANDS])
+    parser.add_argument('command',choices=['regenerate-ai-copy','set-copy-playback','cloud-projects','cloud-delete-project-video','cloud-object-permissions','cloud-object-rename','cloud-object-delete','cloud-browse','cloud-preview','cloud-list','cloud-import','cloud-create','vertex-connect','vertex-adopt-google-signin','vertex-disconnect','vertex-check','cloud-upload','cloud-rename','cloud-remove','elevenlabs-settings','preview-sarvam-sample','check-sarvam-key','list-sarvam-models','normalize-speech','check-api-key','reanalyze-transcript-segment','undo-transcript','redo-transcript','reanalyze-segment','prepare-analysis-video','check-video-availability','cleanup-project','clear-generated','delete-generated','delete-segment-audio','list-models','list-voices','preview-tts','synthesize-speech','import-video','probe-video','generate-thumbnails','transcribe','generate-summary','generate-ad-cues','synthesize-tts','export-final-video','export-selectable-video','export-closed-audio-description-video','export-open-audio-description-video','export-closed-caption-video','export-dual-closed-caption-video','export-open-caption-video','export-original-video','export-original-audio','export-described-audio','export-youtube-described-audio','export-youtube-original-audio','download-youtube-audio','export-hls','save-cues','save-segments','save-summary','doctor','read-youtube-metadata','expire-youtube-cache',*parity.COMMANDS,*import_assets.COMMANDS,*audio_sources.COMMANDS,*language_results.COMMANDS,*youtube_playback.COMMANDS])
     parser.add_argument('--project',type=Path); parser.add_argument('--video',type=Path); parser.add_argument('--library',type=Path); parser.add_argument('--input',type=Path)
     parser.add_argument('--media-format', choices=VIDEO_EXPORT_FORMATS + AUDIO_EXPORT_FORMATS)
     parser.add_argument('--content',choices=['transcript','summary','descriptions','combined'],default='descriptions'); parser.add_argument('--url'); parser.add_argument('--name'); parser.add_argument('--timestamp',type=float,default=0); parser.add_argument('--duration',type=float); parser.add_argument('--segment'); parser.add_argument('--segments', action='append'); parser.add_argument('--format',choices=['srt','vtt','txt','json','md'],default='srt'); parser.add_argument('--changed',action='store_true'); parser.add_argument('--start-stage',default='transcribe')

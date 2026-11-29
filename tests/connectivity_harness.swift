@@ -6,6 +6,8 @@ struct AudioSourceSettings { var export = "youtube" }
 struct ImportedAudioDescription { var mode = "narration" }
 struct StudioProject {
     var isYouTubeURLProject = false
+    var localYouTubePlaybackURL: URL?
+    var usesStandaloneYouTubeAudio: Bool { isYouTubeURLProject && localYouTubePlaybackURL == nil }
     var duration = 10.0
     var audioSources: AudioSourceSettings?
     var importedAudioDescription: ImportedAudioDescription?
@@ -34,6 +36,29 @@ struct StudioProject {
         precondition(OnlineRequirements.requiresAIConnection("synthesize-tts", usesGeminiNarration: true))
         precondition(AIConnection.allCases.filter { $0.supports(existingBucketVideo: true, narration: false) } == [.googleSignIn])
         precondition(AIConnection.allCases.filter { $0.supports(existingBucketVideo: false, narration: true) } == [.developer, .googleSignIn])
+        let suite = "VertexProjectTests-" + UUID().uuidString
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let access = VertexProjectAvailability(defaults: defaults)
+        let old = access.begin("off"), current = access.begin("off")
+        access.finish("off", current, enabled: false)
+        access.finish("off", old, enabled: true)
+        precondition(access.blocks("off") && !access.blocks("on"), "Late success must not unlock the disabled project")
+        func ready(_ credentials: [AIConnection], _ active: AIConnection) -> [AIConnection] {
+            credentials.filter { $0.usable(active: active, restrictedVertexProject: access.blocks("off"), activeServiceFailed: false) }
+        }
+        precondition(ready(AIConnection.allCases, .googleSignIn).isEmpty, "Stored alternative credentials must not bypass the block")
+        precondition(ready([.googleSignIn, .express], .developer).isEmpty, "Developer requires its own usable key")
+        precondition(ready(AIConnection.allCases, .developer) == [.developer], "Explicit Developer selection restores only eligible work")
+        precondition(!AIConnection.developer.supports(existingBucketVideo: true, narration: false))
+        access.finish("off", access.begin("off"), enabled: nil)
+        let reopened = VertexProjectAvailability(defaults: defaults)
+        precondition(reopened.blocks("off"), "Inconclusive recheck and restart must retain the block")
+        reopened.finish("off", reopened.begin("off"), enabled: true)
+        precondition(!VertexProjectAvailability(defaults: defaults).blocks("off"), "A confirmed success restores the project after restart")
+        for local in ["play", "prepare-video", "save-summary", "copy-results", "export-audio", "synthesize-tts"] {
+            precondition(!OnlineRequirements.requiresAIConnection(local, usesGeminiNarration: false), local)
+        }
         precondition(needs("translate-results") == [.gemini])
         precondition(needs("copy-results").isEmpty)
         settings.ttsMode = "gemini"; precondition(needs("synthesize-tts") == [.gemini])

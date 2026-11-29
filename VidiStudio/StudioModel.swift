@@ -355,6 +355,9 @@ struct AIServiceIssue: Equatable, Identifiable {
     static func detect(_ rawDetail: String, connection: AIConnection = .developer, failureKind: String? = nil) -> AIServiceIssue? {
         if failureKind == "private-youtube-video" || failureKind == "youtube-video-access"
             || rawDetail == YouTubeVideo.privateAnalysisMessage { return nil }
+        if let disabled = UserFacingIssue.disabledVertexAPI(rawDetail) {
+            return AIServiceIssue(kind: .access, title: disabled.title, message: disabled.message, detail: rawDetail)
+        }
         let detail = rawDetail.lowercased()
         if detail.contains("storage.objects.get") && detail.contains("gcp-sa-aiplatform") { return nil }
         if detail.contains("api key not valid") || detail.contains("api_key_invalid")
@@ -1254,6 +1257,10 @@ struct StudioSettings: Codable, Equatable {
     var vertexAuth = "signin"
     var vertexProject = ""
     var vertexBucket = ""
+    mutating func selectVertexProject(_ id: String) {
+        if id != vertexProject || id.isEmpty { vertexBucket = "" }
+        vertexProject = id
+    }
     var vertexConnected = false
     var vertexCredentialRevision = 0
     var vertexModels: [String: String] = [:]
@@ -1267,10 +1274,18 @@ struct StudioSettings: Codable, Equatable {
     var apiVersion = "v1beta"
     var videoProcessing = "agentic"
 
+    var hasVertexCredential: Bool {
+        vertexAuth == "express" ? KeychainStore.vertex.containsValue() : vertexConnected
+    }
+
+    var canTestVertexConnection: Bool {
+        hasVertexCredential && (vertexAuth == "express" ||
+            (!vertexProject.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty &&
+             !vertexBucket.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty))
+    }
+
     var hasApiKey: Bool {
-        if aiProvider == "vertex" {
-            return vertexAuth == "express" ? KeychainStore.vertex.containsValue() : vertexConnected
-        }
+        if aiProvider == "vertex" { return hasVertexCredential }
         return !apiKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
     var theme = "system"
@@ -1813,6 +1828,9 @@ final class StudioModel {
     }
     var availableGeminiModels: [GeminiModelOption] = []
     var geminiModelsLoaded = false
+    var canChooseDeveloperModels: Bool {
+        settings.aiProvider != "vertex" && settings.hasApiKey && apiKeyVerified == true && geminiModelsLoaded
+    }
     var cloudBuckets: [String] = []
     var cloudProjects: [CloudProjectChoice] = []
     var cloudFiles: [StorageFileChoice] = []
@@ -1880,12 +1898,16 @@ final class StudioModel {
     }
     var vertexConnectionVerified = false
     var vertexConnectionMessage = ""
+    var vertexConnectionIssue: UserFacingIssue?
     var apiKeyCheckFailureMessage: String? = nil
     var apiKeyVerified: Bool? = nil
     /// Non-nil after a quota, billing, or service-level Gemini failure. It
     /// disables every AI action until Retry AI succeeds or the key changes.
     var aiServiceIssue: AIServiceIssue?
-    var isAIProcessingBlocked: Bool { aiServiceIssue != nil && readyAIConnections.isEmpty }
+    private var vertexProjectRestricted: Bool {
+        (settings.vertexConnected && settings.vertexProject.isEmpty) || VertexProjectAvailability.shared.blocks(settings.vertexProject)
+    }
+    var isAIProcessingBlocked: Bool { (vertexProjectRestricted || aiServiceIssue != nil) && readyAIConnections.isEmpty }
     var apiKeyVerificationMessage: String? = nil
     var activeAIConnection: AIConnection { AIConnection(provider: settings.aiProvider, authentication: settings.vertexAuth) }
     private var configuredAIConnections: [AIConnection] {
@@ -1898,7 +1920,9 @@ final class StudioModel {
         }
     }
     private var readyAIConnections: [AIConnection] {
-        configuredAIConnections.filter { aiServiceIssue == nil || $0 != activeAIConnection }
+        configuredAIConnections.filter {
+            $0.usable(active: activeAIConnection, restrictedVertexProject: vertexProjectRestricted, activeServiceFailed: aiServiceIssue != nil)
+        }
     }
     var hasApiKey: Bool { !settings.apiKey.isEmpty || !configuredAIConnections.isEmpty }
     var canUseGeminiNarration: Bool {
@@ -2267,6 +2291,8 @@ final class StudioModel {
                 migratedSpeechEngine = true
             }
         }
+        let orphanBucket = settings.vertexProject.isEmpty && !settings.vertexBucket.isEmpty
+        if orphanBucket { settings.selectVertexProject("") }
         let migratedNarrationPlayback = settings.normalizeNarrationPlayback()
         settingsPersistenceEnabled = true
         // One-time migration: move any plaintext key left in config.json into the Keychain,
@@ -2275,9 +2301,13 @@ final class StudioModel {
         if let legacyApiKey, !legacyApiKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             if KeychainStore.containsValue() || KeychainStore.write(legacyApiKey) { migratedApiKey = true }
         }
-        if migratedLibrary || seededCaptionDisplayMode || migratedSpeechEngine || migratedApiKey || migratedVideoProcessing || migratedNarrationPlayback { persistSettings(reloadProjects: false) }
+        if orphanBucket || migratedLibrary || seededCaptionDisplayMode || migratedSpeechEngine || migratedApiKey || migratedVideoProcessing || migratedNarrationPlayback { persistSettings(reloadProjects: false) }
         reload()
         selectedID = UserDefaults.standard.string(forKey: "lastProjectID")
+        if persistSelection, activeAIConnection == .googleSignIn, settings.vertexConnected, !settings.vertexProject.isEmpty {
+            let project = settings.vertexProject
+            Task { try? await VertexProjectAvailability.shared.check(project) }
+        }
     }
 
     func applyExternalSettings(_ updated: StudioSettings) {
@@ -2963,14 +2993,7 @@ final class StudioModel {
         return true
     }
     private func confirmDeletion(title: String, message: String, actionTitle: String) -> Bool {
-        let alert = NSAlert()
-        alert.messageText = title
-        alert.informativeText = message
-        alert.alertStyle = .warning
-        alert.addButton(withTitle: "Cancel")
-        let destructiveButton = alert.addButton(withTitle: actionTitle)
-        destructiveButton.hasDestructiveAction = true
-        return alert.runModal() == .alertSecondButtonReturn
+        DeletionConfirmation.ask(title, message: message, action: actionTitle)
     }
     func openProject() {
         guard !busy else { return }
@@ -2997,6 +3020,7 @@ final class StudioModel {
     func loadGeminiModels() {
         guard settings.aiProvider != "vertex" else { return }
         guard !busy else { return }
+        geminiModelsLoaded = false
         guard settings.hasApiKey else {
             apiKeyVerified = nil
             apiKeyVerificationMessage = nil
@@ -3283,12 +3307,30 @@ final class StudioModel {
         configurationURL: URL? = nil,
         cleanupURL: URL? = nil,
         regenerationConfirmed: Bool = false,
+        vertexSettingsCheck: Bool = false,
         completion: ((StudioProject?) -> Void)? = nil
     ) {
         guard !busy, !regenerationPromptOpen else { completion?(nil); return }
+        let checkingProject = command == "vertex-check" && activeAIConnection == .googleSignIn && settings.canTestVertexConnection ? settings.vertexProject : nil
+        var projectCheckID: UUID?
+        func reportIssue(_ issue: UserFacingIssue, technicalDetails: String? = nil, context: String) {
+            if let project = checkingProject, let id = projectCheckID, UserFacingIssue.disabledVertexAPI(issue.message) != nil {
+                VertexProjectAvailability.shared.finish(project, id, enabled: false)
+            }
+            if vertexSettingsCheck {
+                vertexConnectionVerified = false
+                vertexConnectionMessage = ""
+                vertexConnectionIssue = issue
+                if let technicalDetails { UserFacingIssueReporter.record(technicalDetails, context: context) }
+            } else {
+                present(issue, technicalDetails: technicalDetails, context: context)
+            }
+        }
+        if command == "vertex-check", !settings.canTestVertexConnection { completion?(nil); return }
         if ["vertex-check", "vertex-connect", "vertex-disconnect"].contains(command) {
             vertexConnectionVerified = false
             vertexConnectionMessage = ""
+            vertexConnectionIssue = nil
             if command != "vertex-check" { invalidateCloudPermissions() }
         }
         youtubeAudioExportRecovery = nil
@@ -3397,7 +3439,7 @@ final class StudioModel {
                 message: "A required part of VidiStudio is unavailable. Reinstall the application, then try again."
             )
             if command == "doctor" { engineCheckStatus = .failed(issue.message) }
-            present(issue, context: "Missing bundled processing component")
+            reportIssue(issue, context: "Missing bundled processing component")
             completion?(nil)
             return
         }
@@ -3417,7 +3459,7 @@ final class StudioModel {
             } catch {
                 try? FileManager.default.removeItem(at: directory)
                 for url in requestCleanup { try? FileManager.default.removeItem(at: url) }
-                present(.settingsSave, technicalDetails: error.localizedDescription, context: "Prepare AI request")
+                reportIssue(.settingsSave, technicalDetails: error.localizedDescription, context: "Prepare AI request")
                 completion?(nil)
                 return
             }
@@ -3537,7 +3579,7 @@ final class StudioModel {
             narratingQueueIDs = []
             process = nil
             DeletionActivityRegistry.shared.finish(deletionActivity)
-            present(issue, technicalDetails: detail, context: "Start \(command)")
+            reportIssue(issue, technicalDetails: detail, context: "Start \(command)")
             completion?(nil)
             return
         }
@@ -3547,8 +3589,10 @@ final class StudioModel {
         var lastCopyAnnouncement: String?
         let cloudImport = command == "cloud-import" ? CloudImportActivity.shared.begin() : nil
         let connectionWatch = ConnectionRecoveryWatch { [weak self] in self?.cancelCurrentOperation() }
+        if let project = checkingProject { projectCheckID = VertexProjectAvailability.shared.begin(project) }
         Task {
             defer {
+                if let project = checkingProject, let id = projectCheckID { VertexProjectAvailability.shared.finish(project, id, enabled: nil) }
                 connectionWatch.stop()
                 DeletionActivityRegistry.shared.finish(deletionActivity)
                 CloudImportActivity.shared.finish(cloudImport)
@@ -3563,6 +3607,9 @@ final class StudioModel {
                        event["networkActive"] == nil, let status = event["message"] as? String {
                         vertexConnectionVerified = command == "vertex-check" && event["vertexModels"] is [[String: Any]] && event["error"] == nil
                         vertexConnectionMessage = vertexConnectionVerified ? "" : status
+                        if vertexConnectionVerified, let project = checkingProject, let id = projectCheckID, let models = event["vertexModels"] as? [[String: Any]] {
+                            VertexProjectAvailability.shared.finish(project, id, enabled: true, catalog: models.compactMap { $0["name"] as? String })
+                        }
                         if vertexConnectionVerified, activeAIConnection == requestAIConnection { aiServiceIssue = nil }
                     }
                     if let buckets = event["cloudBuckets"] as? [String] { cloudBuckets = buckets }
@@ -3625,7 +3672,7 @@ final class StudioModel {
                         }
                     }
                     if let text = event["screenText"] as? String { screenText = text; screenTimestamp = event["timestamp"] as? Double ?? 0 }
-                    if let rawModels = event["models"] as? [[String: Any]] {
+                    if isKeyCheck, !eventIsError, let rawModels = event["models"] as? [[String: Any]] {
                         keyCheckGotVerdict = true
                         availableGeminiModels = rawModels.compactMap(GeminiModelOption.init(dictionary:))
                         geminiModelsLoaded = true
@@ -3729,7 +3776,7 @@ final class StudioModel {
                     if eventIsError && !connectionWatch.interrupted && !(makingAICopy && cancellationRequested) {
                         let detail = eventMessage ?? "The operation stopped without further details."
                         let failureKind = event["aiFailureKind"] as? String
-                        if usesAIConnection, activeAIConnection == requestAIConnection,
+                        if !vertexSettingsCheck, usesAIConnection, activeAIConnection == requestAIConnection,
                            let aiIssue = AIServiceIssue.detect(detail, connection: requestAIConnection, failureKind: failureKind) {
                             aiServiceIssue = aiIssue
                         }
@@ -3745,7 +3792,7 @@ final class StudioModel {
                             youtubeAudioUnavailable = youtubeAudioUnavailable || event["recovery"] as? String == "choose-original-audio"
                             deferredExportError = detail
                         } else {
-                            present(issue, technicalDetails: detail, context: "Run \(command)")
+                            reportIssue(issue, technicalDetails: detail, context: "Run \(command)")
                         }
                         if command == "doctor" { engineCheckStatus = .failed(issue.message) }
                         if (detail.localizedCaseInsensitiveContains("api key not valid") || detail.localizedCaseInsensitiveContains("api_key_invalid") || detail.localizedCaseInsensitiveContains("invalid api key"))
@@ -3766,7 +3813,7 @@ final class StudioModel {
                 completionFailed = true
                 if !(makingAICopy && cancellationRequested), !isKeyCheck || checkedKey == settings.apiKey.trimmingCharacters(in: .whitespacesAndNewlines) {
                     let detail = error.localizedDescription
-                    if usesAIConnection, activeAIConnection == requestAIConnection,
+                    if !vertexSettingsCheck, usesAIConnection, activeAIConnection == requestAIConnection,
                        let aiIssue = AIServiceIssue.detect(detail, connection: requestAIConnection) {
                         aiServiceIssue = aiIssue
                     }
@@ -3777,7 +3824,7 @@ final class StudioModel {
                         availableGeminiModels = []
                         geminiModelsLoaded = false
                     }
-                    present(
+                    reportIssue(
                         UserFacingIssue.forEngine(command: command, technicalDetails: detail,
                                                   connection: usesAIConnection ? requestAIConnection : nil),
                         technicalDetails: detail,
@@ -3829,7 +3876,7 @@ final class StudioModel {
             reload()
             videoPreparationActivity = nil
             if connectionWatch.interrupted && !staleKeyCheck {
-                present(UserFacingIssue(title: "Connection Interrupted", message: "The connection did not recover within 30 seconds. Connect to the internet and try again. Completed results remain saved."), context: command)
+                reportIssue(UserFacingIssue(title: "Connection Interrupted", message: "The connection did not recover within 30 seconds. Connect to the internet and try again. Completed results remain saved."), context: command)
             }
             if let notice = importIssue {
                 if !operationWasCancelled && !connectionWatch.interrupted {
@@ -3855,8 +3902,8 @@ final class StudioModel {
                     title: "YouTube Audio Couldn’t Be Retrieved",
                     message: "Choose a matching audio file to retry this export with the same format and narration choices. The file will be checked against the video duration before use. Existing exports are unchanged."
                 ), technicalDetails: deferredExportError, context: "Retrieve YouTube audio")
-            } else if task.terminationStatus != 0 && self.error == nil && !staleKeyCheck {
-                present(UserFacingIssue.forEngine(command: command, technicalDetails: deferredExportError),
+            } else if task.terminationStatus != 0 && self.error == nil && !(vertexSettingsCheck && vertexConnectionIssue != nil) && !staleKeyCheck {
+                reportIssue(UserFacingIssue.forEngine(command: command, technicalDetails: deferredExportError),
                         technicalDetails: deferredExportError, context: "\(command) stopped")
             }
             if task.terminationStatus == 0 {

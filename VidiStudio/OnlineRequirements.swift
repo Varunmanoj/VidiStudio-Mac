@@ -15,6 +15,11 @@ enum AIConnection: CaseIterable {
         }
     }
 
+    func usable(active: AIConnection, restrictedVertexProject: Bool, activeServiceFailed: Bool) -> Bool {
+        if restrictedVertexProject && (self == .googleSignIn || self != active) { return false }
+        return !activeServiceFailed || self != active
+    }
+
     func supports(existingBucketVideo: Bool, narration: Bool) -> Bool {
         if existingBucketVideo { return self == .googleSignIn }
         return !narration || self != .express

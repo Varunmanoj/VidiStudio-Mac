@@ -4675,3 +4675,53 @@ Packaged the signed Release installation from source commit `23afe4642fdc7f2326e
 Verified and mounted the unnotarized DMG read-only, tested and extracted the ZIP, and checked strict nested signatures and matching payloads in both archives. Published the [Mac GitHub prerelease](https://github.com/Varunmanoj/VidiStudio-Mac/releases/tag/v1.0.457) after all five uploaded asset digests matched. Independently downloaded the public DMG and ZIP and verified their full SHA-256 hashes. Local downloads and validation files are in `dist/release/1.0.457/`. The browser extension remains 1.0.349.
 
 The published GitHub notes compare 1.0.457 with 1.0.361. They describe Vertex AI and Cloud Storage, YouTube account and playback workflows, smaller AI video copies, generation accessibility, and Mac preview, VoiceOver and shortcut changes.
+
+## 2026-11-29 — Local Apple Silicon installation, 1.0.458
+
+Installed the synchronized Release build 458 at /Applications/VidiStudio.app. The Mac media payload is unchanged. The app, Safari Web Extension, Share extension and Finder extension passed signature, entitlement, previous designated-requirement and installed registration checks under team LLVWNNUV26. Spotlight and LaunchServices each returned that single installation. The installed packaged engine passed tests.test_engine.Validation.test_pipeline against a temporary local project. The build checked 254 Apple Silicon binaries and passed all 60 desktop UI parity tests. The independent browser extension version is 1.0.349. Publication is on hold.
+
+## 2026-11-29 — Local Apple Silicon installation, 1.0.459
+
+Installed and launched 1.0.459/build 459 after synchronizing with the Windows Original Video fix. The packaged engine passed the direct and batch Original Video regression, including MOV byte identity, duplicate protection and confirmed replacement. The app and its Safari, Share and Finder extensions passed signature, entitlement, version, designated-requirement continuity and installed registration checks under team LLVWNNUV26. Spotlight and LaunchServices listed only /Applications/VidiStudio.app. The Windows-specific dialog change and offline runtime results are recorded in the Windows progress log. Publication is on hold.
+
+## 2026-11-29 — Consistent deletion buttons and export selection, 1.0.460 (460)
+
+Export Information opens the project deletion chooser with only the inspected export selected. Users can change what will be removed and review the affected files before confirming. The chooser drops exports hidden by a changed language filter. The filled red action is shared by file, project, attachment, segment, saved-key and downloaded Piper voice deletion controls. Voice deletion confirms the named voice. Project disposal still uses the Bin.
+
+Installed the signed Apple Silicon build with Safari, Share and Finder extensions at 1.0.460/460 (team LLVWNNUV26). PlugInKit verified their installed registrations. Spotlight and LaunchServices each listed only /Applications/VidiStudio.app. In the installed app, accessibility inspection showed just the inspected MOV checked. Switched to a second test export, opened the confirmation naming only exports/reference.txt and cancelled. Both files survived. In a disposable copy, the packaged engine preview preserved both files and confirmation removed only reference.txt while preserving the MOV SHA-256. An active AppKit hosting window rendered the shared SwiftUI button with white text and red fill in light and dark appearances. All 109 focused parity, deletion activity and menu icon tests passed. No actual installed voice or user project was removed. Publication remains on hold.
+
+## 2026-11-29 — Vertex AI setup errors and native deletion controls, 1.0.461 (461)
+
+Restored the previous native deletion button appearances, keeping the export selection, final review and named voice confirmation. Google sign-in in AI Settings now checks Vertex when a project is configured. The engine recognizes Google's SERVICE_DISABLED error for aiplatform.googleapis.com, names the reported consumer project and explains how to enable the API and retest. Other errors retain their own handling, including missing storage access, IAM denial and billing. The same guidance appears in AI Settings and in processing errors.
+
+Installed the Apple Silicon app and verified the single /Applications/VidiStudio.app installation and registered Safari, Finder and Share extensions, all version 1.0.461/461, signed by team LLVWNNUV26. The installed engine correctly distinguished simulated disabled Vertex and Storage services using a loopback endpoint. The cross-platform production error-presentation harness passed for connection checks and analysis, as did all 33 Vertex/Cloud tests. A separate SwiftUI rendering check exercised native button appearance in both modes. This validation used simulated Google responses. Publishing is on hold.
+
+## 2026-11-29 — Disable Vertex Test Connection after sign-out, 1.0.462 (462)
+
+AI Settings and its context menu share a disabled Test Connection button whenever the selected authentication method lacks a credential. The command also checks availability before starting the engine. Google Cloud sign-in and the saved Express key are independent. Native accessibility inspection of the installed app confirmed Signed out and AXEnabled=false on the Test Connection button with the user’s credentials left intact. The disabled menu item was not separately exposed by the native accessibility inspection.
+
+The packaged build launched and passed the extension signing and registration checks. The app, Safari, Share and Finder bundles are 1.0.462 (462) with team LLVWNNUV26. Spotlight and LaunchServices each found one installed app. The menu/icon and layout checks passed. Publishing remains on hold.
+
+## 2026-11-29 — Cloud project and bucket pickers and inline connection warnings, 1.0.464 (464)
+
+Replaced manual project and bucket entry with native pickers and project-scoped bucket discovery in 1.0.463. Switching projects clears the old bucket. Test Connection needs both selections and the signed-in Cloud account. Verified empty, project only, both selected, project switch, new bucket and clearing through native accessibility with sample Cloud listings. The installed 1.0.464 app exposed both named pop-up buttons.
+
+A live Test Connection against the selected project from the report returned Vertex AI API Not Enabled. The original AI Settings window kept focus and displayed the project-specific warning. Both previously selected values were preserved, Test Connection was re-enabled and there were zero alert sheets on the main windows. Signed app, Safari, Share and Finder extensions verified at 1.0.464 build 464, team LLVWNNUV26. Spotlight and LaunchServices each listed only the installed app. Local release only.
+
+Read-only live listing with the installed Mac engine returned the selected project from the connected account and the selected bucket from that project.
+
+## 2026-11-29 — Vertex project status and editor AI availability, 1.0.467 (467)
+
+The project-only API check introduced in 1.0.465 runs as soon as a Cloud project is selected. The status occupies its own row between the project and bucket pickers. The installed app showed the disabled warning before bucket selection and kept the bucket picker usable. In 1.0.466 the enabled icon and Google account check used the same rendered success green in the installed Settings window.
+
+Editor commands and buttons now observe the project verdict across windows. A known disabled project stays blocked after restart and after an inconclusive retry. The app rechecks the selected signed-in project on launch. Switching to a supported provider with its own usable credential or confirming that the Vertex service is enabled restores eligible work. Local speech, editing, playback and export retain their own availability rules. The Swift regression harness exercises pending and stale responses, per-project isolation, persistence, recovery, explicit Developer selection and missing credentials. The Mac and Windows policy harnesses and 33 Vertex tests passed. Each desktop passed all 105 menu and layout tests. Publication remains on hold.
+
+Final installed 1.0.467 (467) passed the live editor check. With the API disabled, Regenerate Transcript was disabled and local video details remained enabled. Selecting the enabled project restored Regenerate Transcript, and the check restored the original project and bucket. App, Share, Safari and Finder bundles passed signing and registration with team LLVWNNUV26. Spotlight and LaunchServices each found only /Applications/VidiStudio.app.
+
+## 2026-11-29 — Project, bucket and verified model selection, 1.0.468 (468)
+
+Clearing or switching the selected Cloud project clears its saved bucket in the same settings change. Vertex model pickers and their menus use the selected signed-in project's verified model list, independently of bucket selection. Gemini Developer model pickers and their menu actions require a verified current key and a compatible returned model for the task. Rechecking, clearing or replacing the key closes access to the previous catalog. The guide documents both providers.
+
+Installed the signed Release app on Apple Silicon. The app and its Safari, Share and Finder extensions passed version, signing (LLVWNNUV26) and registration checks. Spotlight and LaunchServices each listed only /Applications/VidiStudio.app. In the installed native Settings window, all 21 Vertex pickers were disabled for a project with the service disabled, all 21 enabled after switching to an enabled project before selecting a bucket, and all 21 disabled after clearing the project and its bucket using the trash button. The saved Developer key enabled the 15 Local and YouTube task pickers. The check restored the original provider, Cloud project and bucket. The focused Swift/engine suite passed 41 tests, and each desktop passed 105 menu and layout regressions. New Developer key rejection and pending states were tested with fixtures. Publication is on hold.
+
+The native picker checks also passed in both light and dark appearance at the installed Settings window’s 980 × 585 pt size. Accessibility window resizing was unavailable, so a second Mac window size was not verified. The installed engine passed the offline media pipeline regression.

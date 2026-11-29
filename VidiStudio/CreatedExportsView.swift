@@ -63,49 +63,8 @@ struct CreatedExportsView: View {
             }
         }
         .onChange(of: project.languageCode) { resultFilter = "all" }
-        .confirmationDialog(
-            "Export Information",
-            isPresented: Binding(
-                get: { selectedExport != nil },
-                set: { if !$0 { selectedExport = nil } }
-            ),
-            titleVisibility: .visible,
-            presenting: selectedExport
-        ) { selection in
-            Button {
-                if let url = project.url(selection.path) {
-                    let target = selection.isDirectory ? url.appendingPathComponent("index.html") : url
-                    NSWorkspace.shared.open(target)
-                }
-                selectedExport = nil
-            } label: {
-                Label(selection.isDirectory ? "Open Web Player" : "Open File", systemImage: "arrow.up.forward.app")
-            }
-            .disabled(studio.busy || project.url(selection.path) == nil)
-
-            Button {
-                if let url = project.url(selection.path) {
-                    NSWorkspace.shared.activateFileViewerSelecting([url])
-                }
-                selectedExport = nil
-            } label: {
-                Label("Open Folder", systemImage: "folder")
-            }
-            .disabled(studio.busy || project.url(selection.path) == nil)
-
-            Button(role: .destructive) {
-                studio.deleteExport(project, path: selection.path)
-                selectedExport = nil
-            } label: {
-                Label("Delete Export", systemImage: "trash")
-            }
-            .disabled(studio.busy)
-
-            Button("Cancel", systemImage: "xmark", role: .cancel) {
-                selectedExport = nil
-            }
-        } message: { selection in
-            Text(selection.filename)
+        .sheet(item: $selectedExport) { selection in
+            ExportInformationView(studio: studio, project: project, selection: selection)
         }
     }
 
@@ -153,4 +112,40 @@ private struct ExportSelection: Identifiable {
     let filename: String
     let isDirectory: Bool
     var id: String { path }
+}
+
+private struct ExportInformationView: View {
+    @Environment(\.dismiss) private var dismiss
+    @Bindable var studio: StudioModel
+    let project: StudioProject
+    let selection: ExportSelection
+    @State private var choosingContent = false
+
+    var body: some View {
+        if choosingContent {
+            GeneratedContentDeletionView(studio: studio, project: project, initialExportPath: selection.path)
+        } else {
+            VStack(alignment: .leading, spacing: 16) {
+                Text("Export Information").font(.title2.bold()).accessibilityAddTraits(.isHeader)
+                Text(selection.filename).textSelection(.enabled)
+                HStack {
+                    Button(selection.isDirectory ? "Open Web Player" : "Open File", systemImage: "arrow.up.forward.app") {
+                        if let url = project.url(selection.path) {
+                            NSWorkspace.shared.open(selection.isDirectory ? url.appendingPathComponent("index.html") : url)
+                        }
+                        dismiss()
+                    }
+                    Button("Open Folder", systemImage: "folder") {
+                        if let url = project.url(selection.path) { NSWorkspace.shared.activateFileViewerSelecting([url]) }
+                        dismiss()
+                    }
+                    Button("Choose What to Delete…", systemImage: "trash", role: .destructive) { choosingContent = true }
+                }
+                .disabled(studio.busy || project.url(selection.path) == nil)
+                Button("Cancel", role: .cancel) { dismiss() }.keyboardShortcut(.cancelAction)
+            }
+            .padding(24)
+            .frame(minWidth: 450, idealWidth: 540)
+        }
+    }
 }

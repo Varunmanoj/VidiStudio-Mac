@@ -1025,6 +1025,7 @@ struct PiperVoiceBrowser: View {
     }
 
     private func delete(_ voice: PiperVoice) async {
+        guard DeletionConfirmation.ask("Delete downloaded voice?", message: voice.displayName, action: "Delete Voice") else { return }
         if sample.playingID == voice.id { sample.stop() }
         status = "Removing \(voice.displayName) and its cached sample…"
         do {
@@ -1280,6 +1281,7 @@ struct PiperDeleteVoicesView: View {
     }
 
     private func delete(_ voice: PiperVoice) async {
+        guard DeletionConfirmation.ask("Delete downloaded voice?", message: voice.displayName, action: "Delete Voice") else { return }
         if sample.playingID == voice.id { sample.stop() }
         status = "Removing \(voice.displayName) and its cached sample…"
         do {

@@ -211,6 +211,9 @@ struct SettingsView: View {
         } detail: {
         Form {
             Text(section == "Gemini" ? "AI" : section).font(.title2.bold()).accessibilityAddTraits(.isHeader).accessibilityHeading(.h1)
+            if studio.aiServiceIssue != nil && (section != "Gemini" || studio.settings.aiProvider != "vertex") {
+                AIServiceIssueBanner(studio: studio)
+            }
             if section == "About" { AboutSettingsView() }
             if section == "Help" { helpSection }
             if section == "Appearance" { appearanceSections }
@@ -405,10 +408,7 @@ struct SettingsView: View {
         .onChange(of: section) { _, _ in soundPreview.stop() }
         .onDisappear { soundPreview.stop() }
         .safeAreaInset(edge: .top, spacing: 0) {
-            VStack(spacing: 0) {
-                ConnectivityBanner()
-                AIServiceIssueBanner(studio: studio)
-            }
+            ConnectivityBanner()
         }
         .frame(minWidth: 800, idealWidth: 980, minHeight: 520, idealHeight: 740)
         .background(SettingsWindowChrome().frame(width: 0, height: 0))

@@ -145,6 +145,7 @@ struct GeminiAPISettingsView: View {
     private func clearVertexTestResult() {
         studio.vertexConnectionVerified = false
         studio.vertexConnectionMessage = ""
+        studio.vertexConnectionIssue = nil
     }
 
     private func storeVertexKey(_ value: String) {
@@ -153,27 +154,6 @@ struct GeminiAPISettingsView: View {
             vertexKey = ""
             vertexStatus = value.isEmpty ? "Key removed" : "Key saved"
         } else { vertexStatus = "Could not update Keychain" }
-    }
-
-    private func cloudField(_ label: String, _ value: Binding<String>) -> some View {
-        let copy = {
-            NSPasteboard.general.clearContents()
-            NSPasteboard.general.setString(value.wrappedValue, forType: .string)
-        }
-        let clear = { value.wrappedValue = "" }
-        return LabeledContent(label) {
-            HStack {
-                TextField(label, text: value).labelsHidden()
-                Button("Copy " + label, systemImage: "doc.on.doc", action: copy)
-                    .labelStyle(.iconOnly).help("Copy " + label).disabled(value.wrappedValue.isEmpty)
-                Button("Clear " + label, systemImage: "trash", role: .destructive, action: clear)
-                    .labelStyle(.iconOnly).help("Clear " + label).disabled(value.wrappedValue.isEmpty)
-            }
-            .contextMenu {
-                Button("Copy " + label, systemImage: "doc.on.doc", action: copy).disabled(value.wrappedValue.isEmpty)
-                Button("Clear " + label, systemImage: "trash", role: .destructive, action: clear).disabled(value.wrappedValue.isEmpty)
-            }
-        }
     }
 
     @ViewBuilder private var expressKeyActions: some View {
@@ -189,6 +169,7 @@ struct GeminiAPISettingsView: View {
                 else { try await YouTubeService.shared.signInToCloud() }
                 studio.settings.vertexConnected = KeychainStore.hasVertexSignIn
                 studio.invalidateCloudPermissions()
+                clearVertexTestResult()
             } catch is CancellationError {
             } catch { studio.error = error.localizedDescription }
         }
@@ -199,6 +180,11 @@ struct GeminiAPISettingsView: View {
             .disabled(YouTubeService.shared.signingIn)
         Button("Remove Google sign-in", systemImage: "trash", role: .destructive) { removingGoogleSignIn = true }
             .disabled(!studio.settings.vertexConnected || YouTubeService.shared.signingIn)
+    }
+
+    private var testVertexConnection: some View {
+        Button("Test Connection") { studio.execute("vertex-check", vertexSettingsCheck: true) }
+            .disabled(!studio.settings.canTestVertexConnection)
     }
 
     @ViewBuilder private var vertexSettings: some View {
@@ -212,8 +198,19 @@ struct GeminiAPISettingsView: View {
                 HStack { expressKeyActions }.contextMenu { expressKeyActions }
                 if KeychainStore.vertex.containsValue() { Text("Express key saved") }
             } else {
-                cloudField("Google Cloud project ID", $studio.settings.vertexProject)
-                cloudField("Cloud Storage bucket", $studio.settings.vertexBucket)
+                let project = Binding(get: { studio.settings.vertexProject }, set: { id in
+                    guard studio.settings.vertexProject != id else { return }
+                    studio.settings.selectVertexProject(id)
+                })
+                CloudSettingsPicker(label: "Google Cloud project ID", project: nil, selection: project,
+                                    connected: studio.settings.vertexConnected, accountSession: studio.cloudPermissionsSession)
+                if studio.settings.vertexConnected, !project.wrappedValue.isEmpty {
+                    VertexProjectAPIStatus(project: project.wrappedValue, studio: studio)
+                        .id(project.wrappedValue)
+                }
+                CloudSettingsPicker(label: "Cloud Storage bucket", project: studio.settings.vertexProject,
+                                    selection: $studio.settings.vertexBucket, connected: studio.settings.vertexConnected,
+                                    accountSession: studio.cloudPermissionsSession)
                 let connected = studio.settings.vertexConnected
                 Label(connected ? "Google account connected" : "Signed out",
                       systemImage: connected ? "checkmark.circle.fill" : "person.crop.circle")
@@ -234,9 +231,8 @@ struct GeminiAPISettingsView: View {
                     }
             }
             HStack(spacing: 8) {
-                Button("Test Connection") { studio.execute("vertex-check") }
-                    .contextMenu { Button("Test Connection") { studio.execute("vertex-check") } }
-                if studio.vertexConnectionVerified {
+                testVertexConnection.contextMenu { testVertexConnection }
+                if studio.vertexConnectionVerified && studio.settings.canTestVertexConnection {
                     Image(systemName: "checkmark.circle.fill")
                         .foregroundStyle(.green)
                         .accessibilityLabel("Vertex AI connection verified")
@@ -251,7 +247,9 @@ struct GeminiAPISettingsView: View {
                 }
             }
             if !vertexStatus.isEmpty { Text(vertexStatus) }
-            if !studio.vertexConnectionMessage.isEmpty { Text(studio.vertexConnectionMessage) }
+            if studio.settings.vertexAuth == "express", let issue = studio.vertexConnectionIssue {
+                VertexSettingsWarning(issue: issue)
+            } else if !studio.vertexConnectionMessage.isEmpty { Text(studio.vertexConnectionMessage) }
         }.disabled(studio.busy)
         .onChange(of: studio.settings.vertexAuth) { clearVertexTestResult() }
         .onChange(of: studio.settings.vertexProject) { clearVertexTestResult() }
@@ -271,7 +269,13 @@ struct GeminiAPISettingsView: View {
     private func vertexModelPicker(_ row: VertexModelPolicy.ProjectModelRow, express: Bool) -> some View {
         let policy = VertexModelPolicy.bundled
         let capability = policy?.stages[row.stage] ?? ""
-        let catalog = express ? policy?.expressModels ?? [] : studio.settings.vertexCatalog
+        let project = studio.settings.vertexProject
+        let confirmedCatalog = VertexProjectAvailability.shared.catalogs[project]
+        let catalog = express ? policy?.expressModels ?? [] : confirmedCatalog ?? studio.settings.vertexCatalog
+        func canSelect() -> Bool {
+            express || (studio.settings.vertexConnected && !project.isEmpty && studio.settings.vertexProject == project &&
+                VertexProjectAvailability.shared.catalogs[project] != nil)
+        }
         let groups = (policy?.groups ?? []).compactMap { group -> (title: String, names: [String])? in
             guard group.capability == capability else { return nil }
             let names = Set(catalog.filter { $0.range(of: group.pattern, options: .regularExpression) != nil }).sorted()
@@ -285,7 +289,7 @@ struct GeminiAPISettingsView: View {
         let selection = Binding<String>(get: {
             selectedModel(express ? studio.settings.vertexExpressModels : studio.settings.vertexModels)
         }, set: { value in
-            guard choices.contains(value) else { return }
+            guard canSelect(), choices.contains(value) else { return }
             var saved = express ? studio.settings.vertexExpressModels : studio.settings.vertexModels
             let previous = selectedModel(saved)
             // Keep inherited choices stable when their previous default is edited.
@@ -310,7 +314,7 @@ struct GeminiAPISettingsView: View {
                 Section(group.title) { choiceMenu(selection, options: group.names.map { ($0, $0) }) }
             }
         }
-        .disabled(choices.isEmpty)
+        .disabled(!canSelect() || choices.isEmpty)
     }
 
     @ViewBuilder private var developerSettings: some View {
@@ -498,15 +502,18 @@ struct GeminiAPISettingsView: View {
         } header: { Text("Language").accessibilityAddTraits(.isHeader).accessibilityHeading(.h2) }
     }
 
-    private func modelBinding(_ stage: String) -> Binding<String> {
+    private func modelBinding(_ row: VertexModelPolicy.ProjectModelRow) -> Binding<String> {
         Binding(
-            get: { studio.settings.models[stage] ?? "" },
-            set: { studio.settings.models[stage] = $0 }
+            get: { studio.settings.models[row.id] ?? "" },
+            set: { value in
+                guard studio.canChooseDeveloperModels, studio.geminiModels(for: row.stage).contains(where: { $0.name == value }) else { return }
+                studio.settings.models[row.id] = value
+            }
         )
     }
 
     private func modelPicker(_ row: VertexModelPolicy.ProjectModelRow) -> some View {
-        let selection = modelBinding(row.id)
+        let selection = modelBinding(row)
         let groups = modelGroups(for: row.stage)
         return Picker(row.label, selection: selection) {
             ForEach(groups) { modelGroup in
@@ -520,7 +527,8 @@ struct GeminiAPISettingsView: View {
                 }
             }
         }
-        .disabled(!studio.geminiModelsLoaded)
+        .disabled(!studio.canChooseDeveloperModels || groups.isEmpty)
+        .accessibilityIdentifier("gemini-model-" + row.id)
         .accessibilityHint("Choose from models available to your Gemini account.")
     }
 
@@ -630,5 +638,216 @@ struct GeminiAPISettingsView: View {
             }
         }
         return false
+    }
+}
+
+private struct VertexSettingsWarning: View {
+    let issue: UserFacingIssue
+    var body: some View {
+        HStack(alignment: .top, spacing: 10) {
+            Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange).accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(issue.title).font(.headline)
+                Text(issue.message).fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .foregroundStyle(.primary)
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("vertex-connection-warning")
+        .onAppear { AccessibilityNotification.Announcement(issue.title + ". " + issue.message).post() }
+    }
+}
+
+private struct VertexProjectAPIStatus: View {
+    let project: String
+    let studio: StudioModel
+    @State private var checked = false
+    @State private var failure: UserFacingIssue?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            if let issue = studio.vertexConnectionIssue ?? failure, !studio.vertexConnectionVerified {
+                VertexSettingsWarning(issue: issue)
+            } else if checked || studio.vertexConnectionVerified {
+                Label {
+                    Text("Vertex AI API enabled")
+                } icon: {
+                    Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
+                }
+            } else {
+                Text("Checking Vertex AI API…")
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .task(id: studio.cloudPermissionsSession) {
+            checked = false
+            failure = nil
+            do {
+                try await VertexProjectAvailability.shared.check(project)
+                guard !Task.isCancelled else { return }
+                if let catalog = VertexProjectAvailability.shared.catalogs[project], studio.settings.vertexProject == project {
+                    studio.settings.vertexCatalog = catalog
+                    checked = true
+                }
+            } catch {
+                guard !Task.isCancelled else { return }
+                failure = UserFacingIssue.forEngine(command: "vertex-check", technicalDetails: error.localizedDescription, connection: .googleSignIn)
+            }
+        }
+        .onChange(of: studio.vertexConnectionVerified) { _, verified in
+            if verified { checked = true; failure = nil }
+        }
+        .onChange(of: studio.vertexConnectionIssue) { _, issue in
+            if let issue { failure = issue }
+        }
+    }
+}
+
+private struct CloudSettingsPicker: View {
+    let label: String
+    // A nil project requests the project list. A bucket list requires a project ID.
+    let project: String?
+    @Binding var selection: String
+    let connected: Bool
+    let accountSession: UUID
+    @State private var refresh = 0
+    @State private var values: [String] = []
+    @State private var message = ""
+    @State private var loadedRequest: Request?
+    private struct Request: Hashable {
+        let account: UUID
+        let connected: Bool
+        let project: String?
+        let refresh: Int
+    }
+    private var request: Request { Request(account: accountSession, connected: connected, project: project, refresh: refresh) }
+    private var available: Bool { connected && project != "" }
+    private var options: [String] {
+        let current = loadedRequest == request ? values : []
+        return selection.isEmpty || current.contains(selection) ? current : [selection] + current
+    }
+    private var placeholder: String { project == nil ? "Choose a project" : "Choose a bucket" }
+    private func copy() {
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(selection, forType: .string)
+    }
+
+    @ViewBuilder private var actions: some View {
+        Button("Copy " + label, systemImage: "doc.on.doc", action: copy)
+            .help("Copy " + label).disabled(selection.isEmpty)
+        Button("Clear " + label, systemImage: "trash", role: .destructive) { selection = "" }
+            .help("Clear " + label).disabled(selection.isEmpty)
+        Button("Refresh " + label, systemImage: "arrow.clockwise") { refresh += 1 }
+            .help("Refresh " + label).disabled(!available)
+    }
+
+    var body: some View {
+        LabeledContent(label) {
+            HStack {
+                Picker("", selection: $selection) {
+                    Text(placeholder).tag("")
+                    ForEach(options, id: \.self) { Text($0).tag($0) }
+                }
+                .labelsHidden().accessibilityLabel(label).disabled(!available)
+                .contextMenu {
+                    ForEach(options, id: \.self) { id in
+                        Toggle(id, systemImage: project == nil ? "folder" : "externaldrive",
+                               isOn: Binding(get: { selection == id }, set: { if $0 && available { selection = id } }))
+                            .disabled(!available)
+                    }
+                    actions
+                }
+                HStack { actions }.labelStyle(.iconOnly).contextMenu { actions }
+            }
+        }
+        .task(id: request) {
+            let key = request
+            message = ""
+            guard available else { values = []; loadedRequest = nil; return }
+            message = project == nil ? "Loading projects…" : "Loading buckets…"
+            do {
+                let query = key.project.map(CloudSettingsQuery.buckets) ?? .projects
+                let list = try await query.load()
+                guard !Task.isCancelled else { return }
+                values = list
+                loadedRequest = key
+                message = list.isEmpty ? (project == nil ? "No accessible Cloud projects." : "No buckets in this project.") : ""
+            } catch {
+                guard !Task.isCancelled else { return }
+                message = error.localizedDescription
+            }
+        }
+        if available && !message.isEmpty { Text(message).foregroundStyle(.secondary) }
+    }
+
+}
+
+extension VertexProjectAvailability {
+    func check(_ project: String) async throws {
+        let id = begin(project)
+        do {
+            let catalog = try await CloudSettingsQuery.vertexAPI(project).load()
+            finish(project, id, enabled: true, catalog: catalog)
+        } catch {
+            finish(project, id, enabled: UserFacingIssue.disabledVertexAPI(error.localizedDescription) == nil ? nil : false)
+            throw error
+        }
+    }
+}
+
+private enum CloudSettingsQuery: Sendable {
+    case projects
+    case buckets(String)
+    case vertexAPI(String)
+
+    func load() async throws -> [String] {
+        struct Model: Decodable { let name: String }
+        struct Response: Decodable {
+            let cloudProjects: [CloudProjectChoice]?
+            let cloudBuckets: [String]?
+            let vertexModels: [Model]?
+            let error: Bool?
+            let message: String?
+        }
+        let project: String?
+        let arguments: [String]
+        let fallback: String
+        switch self {
+        case .projects:
+            project = nil; arguments = ["cloud-projects"]; fallback = "Could not load Cloud projects."
+        case .buckets(let id):
+            project = id; arguments = ["cloud-browse", "--source-project", id]; fallback = "Could not load buckets."
+        case .vertexAPI(let id):
+            project = id; arguments = ["vertex-check"]; fallback = "Could not check the Vertex AI API."
+        }
+        let engine = Bundle.main.resourceURL!.appendingPathComponent("Engine/vidistudio-engine")
+        let savedConfig = StudioSettings.url
+        return try await Task.detached(priority: .utility) {
+            let temporaryConfig = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+            defer { if project != nil { try? FileManager.default.removeItem(at: temporaryConfig) } }
+            if let project { try JSONEncoder().encode(["aiProvider": "vertex", "vertexAuth": "signin", "vertexProject": project]).write(to: temporaryConfig, options: .atomic) }
+            let process = Process()
+            process.executableURL = engine
+            process.arguments = arguments
+            process.environment = ProcessInfo.processInfo.environment.merging([
+                "VIDISTUDIO_CONFIG": (project == nil ? savedConfig : temporaryConfig).path
+            ]) { _, new in new }
+            let output = Pipe()
+            process.standardOutput = output
+            process.standardError = FileHandle.nullDevice
+            try process.run()
+            let data = output.fileHandleForReading.readDataToEndOfFile()
+            process.waitUntilExit()
+            let replies = data.split(separator: 10).compactMap { try? JSONDecoder().decode(Response.self, from: Data($0)) }
+            if process.terminationStatus == 0 {
+                if case .projects = self, let list = replies.compactMap(\.cloudProjects).last { return list.map(\.id) }
+                if case .buckets = self, let list = replies.compactMap(\.cloudBuckets).last { return list }
+                if case .vertexAPI = self, let models = replies.compactMap(\.vertexModels).last { return models.map(\.name) }
+            }
+            throw NSError(domain: "VidiStudio.CloudSettings", code: 1, userInfo: [
+                NSLocalizedDescriptionKey: replies.last(where: { $0.error == true })?.message ?? fallback
+            ])
+        }.value
     }
 }

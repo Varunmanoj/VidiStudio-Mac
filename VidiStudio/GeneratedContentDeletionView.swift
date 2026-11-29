@@ -61,13 +61,12 @@ struct GeneratedContentDeletionView: View {
     @Environment(\.dismiss) private var dismiss
     @Bindable var studio: StudioModel
     let project: StudioProject
+    var initialExportPath: String? = nil
     @State private var dialogSize = CGSize(width: 680, height: 520)
     @State private var language = "all"
     @State private var selection: Set<String> = []
     @State private var components: Set<String> = []
     @State private var exportPaths: Set<String> = []
-    @State private var preview: ResultDeletionPreview?
-    @State private var confirming = false
     private var results: [SavedLanguageResult] {
         project.savedLanguageResults.filter { result in
             (language == "all" || result.language == language) && (components.contains(result.kind)
@@ -140,15 +139,24 @@ struct GeneratedContentDeletionView: View {
                 Button("Cancel", role: .cancel) { dismiss() }
                 Spacer()
                 Button("Delete Selected…", role: .destructive) {
-                    studio.previewResultDeletion(request: request, project: project) { preview = $0; confirming = true }
+                    let reviewedRequest = request
+                    studio.previewResultDeletion(request: reviewedRequest, project: project) { preview in
+                        let types = components.sorted().map(deletionTitle).joined(separator: ", ")
+                        let details = types.isEmpty ? preview.text : preview.text + "\nContent types: " + types
+                        guard DeletionConfirmation.ask("Delete selected content permanently?", message: details, action: "Delete Selected") else { return }
+                        studio.executeResultRequest("delete-results", request: reviewedRequest, project: project)
+                        dismiss()
+                    }
                 }
-                    .disabled(studio.busy || ((selection.isEmpty || components.isEmpty) && exportPaths.isEmpty && components.isDisjoint(with: ["thumbnails", "originalAudio", "youtubePlaybackVideo"])))
+                .disabled(studio.busy || ((selection.isEmpty || components.isEmpty) && exportPaths.isEmpty && components.isDisjoint(with: ["thumbnails", "originalAudio", "youtubePlaybackVideo"])))
             }.fixedSize(horizontal: false, vertical: true).layoutPriority(1)
         }.padding(24)
         .frame(width: min(680, dialogSize.width), height: min(650, dialogSize.height))
         .background(SegmentDialogViewport(size: $dialogSize).frame(width: 0, height: 0))
         .onAppear {
-            if let component = studio.languageDeletionComponent {
+            if let initialExportPath {
+                exportPaths = project.exports.contains(initialExportPath) ? [initialExportPath] : []
+            } else if let component = studio.languageDeletionComponent {
                 components = [component.rawValue]
                 let kind = component == .narration || component == .history ? "descriptions" : component.rawValue
                 language = component == .thumbnails || component == .exports || !project.deletionLanguages.contains(project.languageCode) ? "all" : project.languageCode
@@ -158,16 +166,11 @@ struct GeneratedContentDeletionView: View {
             }
         }
         .onChange(of: components) { _, _ in selection.formIntersection(results.map(\.id)) }
-        .onChange(of: language) { _, _ in selection.formIntersection(results.map(\.id)) }
-        .confirmationDialog("Delete selected content permanently?", isPresented: $confirming, titleVisibility: .visible) {
-            Button("Delete Selected", role: .destructive) {
-                studio.executeResultRequest("delete-results", request: request, project: project)
-                dismiss()
-            }
-            Button("Cancel", role: .cancel) {}
-        } message: {
-            Text((preview?.text ?? "") + "\nContent types: " + components.sorted().map(deletionTitle).joined(separator: ", "))
+        .onChange(of: language) { _, _ in
+            selection.formIntersection(results.map(\.id))
+            exportPaths.formIntersection(exports)
         }
+
     }
     private func deletionTitle(_ kind: String) -> String {
         switch kind {
