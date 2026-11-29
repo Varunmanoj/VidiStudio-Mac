@@ -4737,3 +4737,7 @@ The installed Mac editor also exposed the available generation command and local
 ## 2026-11-30 — Project save recovery, 1.0.470
 
 A project save now retries an atomic replacement when a reader briefly locks the destination. A persistent lock returns an error, preserves the previous save and cleans up the temporary file. Installed the signed Apple Silicon release and verified the Safari, Share and Finder extensions at 1.0.470/build 470. The local media pipeline passed using the installed engine. The two project save lock regressions passed. Both signed archives matched the installed application, and the compatibility check covered 254 arm64 binaries.
+
+## 2026-11-30 — Desktop release 1.0.471
+
+The Mac version and its Safari, Share and Finder extensions advance to 1.0.471 (build 471) alongside the Windows export cancellation change. The Mac app was signed and installed with its existing Apple Development team LLVWNNUV26.
