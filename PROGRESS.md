@@ -4757,3 +4757,9 @@ Both desktop checkouts passed their menu icon, menu parity and desktop UI parity
 Installed and launched 1.0.472 (build 472) using `script/build_and_run.sh --verify`. The app and its Safari, Share and Finder extensions retained the development signing team LLVWNNUV26. All three extensions registered at the installed location. Spotlight and LaunchServices reported only /Applications/VidiStudio.app. The frozen engine passed 35 YouTube playback, audio-source and connectivity tests. Its embedded Python archive contained no yt-dlp modules. Native accessibility inspection of the installed Export dialog found Text, Transcript and SRT for the URL-only fixture. The local-video fixture offered Video, Audio, Text and Web Playback. Live Gemini analysis and live signed-in YouTube playback were not exercised.
 
 The completion-sound regression passed 1,424 cases per desktop policy and all five Mac preview checks. Separate light/dark and compact/ordinary export dialog runs were not completed.
+
+## 2026-11-30 — Mac 1.0.472 GitHub prerelease and production downloads
+
+Published the [Mac prerelease](https://github.com/Varunmanoj/VidiStudio-Mac/releases/tag/v1.0.472) from `9c6250f`. Extracted the ZIP and mounted the DMG read-only. Both app bundles matched the installed 1.0.472 build 472 and passed strict nested signature verification. The Safari, Share and Finder extensions retained signing team LLVWNNUV26 and their installed registrations. Verified the minimum macOS version for 212 arm64 binaries and matched every GitHub asset to its local SHA-256 and size. Anonymous downloads of both the DMG and ZIP matched their published hashes. The evaluation build is Apple Development-signed and unnotarized.
+
+Website commit `21ae45d` deployed through Cloudflare Pages (deployment `e93cd038-66d8-4e2a-a8be-82d677fa50e7`). Verified three matching installer links on the live homepage and download page, both visible 1.0.472 version labels and the release links in Help.
