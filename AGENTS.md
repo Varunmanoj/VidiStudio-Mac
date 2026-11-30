@@ -41,6 +41,8 @@ Use `VIDISTUDIO_TEST_ENGINE` to test the packaged executable. Do not claim live 
 
 For a release that includes Windows, follow the [Windows release and website publication workflow](../Vidi-Studio-Windows/AGENTS.md#windows-release-and-website-publication-required) for the GitHub prereleases and shared website download links. Follow this guide for the Mac build, signing and extension validation.
 
+Whenever the website’s Mac installer link changes, follow the [website download-version rules](../VidiStudio%20Online/AGENTS.md#desktop-download-versions-must-match-the-installers-required). Update the published Mac version in the shared website download configuration and verify that the link and the version shown on `/download` match the installer.
+
 ## Xcode MCP
 
 This Mac configures Xcode's MCP server for local ChatGPT and Codex clients as `xcode`, using `xcrun mcpbridge`. When the Xcode MCP tools are available in a session, use them as the primary integration for inspecting and controlling the open `VidiStudio.xcodeproj`: Xcode-aware navigation, scheme and target inspection, compiler diagnostics, building, testing, running, debugging, and other capabilities exposed by Xcode belong on this path.

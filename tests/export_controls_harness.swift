@@ -50,20 +50,14 @@ struct ExportControlsHarness {
         precondition(!project.hasCompleteExportNarration(), "Stale narration must block export")
         project.sourceType = "youtube"
         availability.project = project
-        precondition(availability.canPerform(.youtubeOriginalAudio(format: "wav")))
-        precondition(!availability.canPerform(.youtubeDescribedAudio(format: "wav")))
+        precondition(availability.canPerform(.text(content: "transcript", format: "srt")))
+        precondition(availability.canPerform(.text(content: "transcript", format: "vtt")))
+        precondition(!availability.canPerform(.text(content: "transcript", format: "txt")))
         project.cues[0].audioText = project.cues[0].text
         availability.project = project
-        precondition(availability.canPerform(.youtubeDescribedAudio(format: "wav")))
-        project.transcript = []
-        availability.project = project
-        precondition(!availability.canPerform(.text(content: "combined", format: "srt")))
-        precondition(!availability.canPerform(.text(content: "transcript", format: "srt")))
-        precondition(availability.canPerform(.text(content: "descriptions", format: "txt")))
-        project.cues = []
-        availability.project = project
-        precondition(!availability.canPerform(.youtubeDescribedAudio(format: "wav")))
-        precondition(availability.canPerform(.youtubeOriginalAudio(format: "wav")))
+        precondition(!availability.canPerform(.originalAudio(format: "wav")))
+        precondition(!availability.canPerform(.describedAudio(format: "wav")))
+        precondition(!availability.canPerform(.narrationAudio(format: "wav")))
 
         _ = NSApplication.shared
         let radios = ExportRadioGroupView()

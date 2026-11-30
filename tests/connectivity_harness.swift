@@ -66,15 +66,8 @@ struct StudioProject {
         settings.ttsMode = "piper"; precondition(needs("synthesize-tts").isEmpty)
         project.isYouTubeURLProject = true
         precondition(needs("prepare-video") == [.youtube])
-        precondition(needs("export-youtube-original-audio") == [.youtube])
-        project.audioSources = AudioSourceSettings(export: "imported")
-        precondition(needs("export-youtube-original-audio").isEmpty)
-        precondition(needs("export-youtube-original-audio", ["--soundtrack-source", "youtube"]) == [.youtube])
-        project.audioSources = nil
-        project.importedAudioDescription = ImportedAudioDescription(mode: "fullMix")
+        precondition(needs("export-original-audio").isEmpty)
         precondition(needs("combine-imported-audio").isEmpty)
-        precondition(needs("export-youtube-described-audio", ["--ad-source", "imported"]).isEmpty)
-        precondition(needs("export-youtube-described-audio", ["--ad-source", "generated"]) == [.youtube])
         precondition(needs("export-audio").isEmpty)
         project.duration = 0
         precondition(needs("inspect-original-audio").isEmpty)

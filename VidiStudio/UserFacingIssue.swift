@@ -179,24 +179,6 @@ struct UserFacingIssue: Equatable {
             }
             return UserFacingIssue(title: "Couldn’t Delete the Cloud Video", message: message)
         }
-        if command.hasPrefix("export-youtube-") {
-            if detail.contains("duration") || detail.contains("timing") {
-                return UserFacingIssue(
-                    title: "YouTube Audio Timing Needs Attention",
-                    message: "The soundtrack no longer matches this project's timing. Refresh the transcript and descriptions, or import the matching original video, then try again."
-                )
-            }
-            if detail.contains("narration") || detail.contains("synthesize") || detail.contains("ad segment") {
-                return UserFacingIssue(
-                    title: "Narration Needs Attention",
-                    message: "Generate narration for every current description and check that it fits its time slot, then export again."
-                )
-            }
-            return UserFacingIssue(
-                title: "YouTube Audio Export Couldn’t Finish",
-                message: "Check your connection and that the video is public, then try again. If YouTube blocks the download, import your original video as a local project and export its described audio. Your completed work is safe."
-            )
-        }
         if detail.contains("elevenlabs") { return UserFacingIssue(title:"ElevenLabs Narration Needs Attention", message:technicalDetails ?? "Check your ElevenLabs voice settings and try again.") }
         if detail.contains("sarvam") { return UserFacingIssue(title: "Sarvam Narration Needs Attention", message: technicalDetails ?? "Check your Sarvam voice settings and try again.") }
         if detail.contains("api key") || detail.contains("unauthenticated") || detail.contains("unauthorized")

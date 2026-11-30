@@ -1,31 +1,7 @@
 import SwiftUI
 import AppKit
 
-struct YouTubeAudioExportRecovery {
-    let project: StudioProject
-    let command: String
-    let arguments: [String]
-}
-
 extension StudioModel {
-    func chooseAudioForFailedExport(_ recovery: YouTubeAudioExportRecovery) {
-        guard !busy else { return }
-        let current = projects.first(where: { $0.id == recovery.project.id }) ?? recovery.project
-        guard current.allowsOriginalAudioImport else { return }
-        dismissError()
-        guard let file = ImportFileKind.originalAudio.choose() else { return }
-        importOriginalAudio(file, into: current) { imported in
-            guard let imported else { return }
-            var arguments = recovery.arguments
-            while let index = arguments.firstIndex(of: "--soundtrack-source") {
-                arguments.remove(at: index)
-                if arguments.indices.contains(index) { arguments.remove(at: index) }
-            }
-            arguments += ["--soundtrack-source", "imported"]
-            self.execute(recovery.command, extra: arguments, project: imported)
-        }
-    }
-
     func importOriginalAudio(_ file: URL?, into project: StudioProject, playback: Bool? = nil,
                              transcription: Bool? = nil, replaceExisting: Bool = false,
                              completion: ((StudioProject?) -> Void)? = nil) {
@@ -87,7 +63,6 @@ struct YouTubeAudioSourceControls: View {
                 VStack(alignment: .leading, spacing: 8) {
                     Text(current.originalAudio.map { "Imported audio: \($0.sourceName)" } ?? "No original audio file imported")
                         .font(.caption).textSelection(.enabled)
-                    sourcePicker("Export source", key: "--soundtrack-source", value: sources.export, youtube: "Extract from YouTube when exporting")
                     sourcePicker("Playback audio", key: "--playback-audio-source", value: sources.playback, youtube: "YouTube audio")
                     sourcePicker("Transcription source", key: "--transcription-audio-source", value: sources.transcription, youtube: "YouTube video")
                     Text("Playing: \(sources.playback == "imported" ? "Imported audio: \(current.originalAudio?.sourceName ?? "Missing file")" : "YouTube audio")")
@@ -117,8 +92,8 @@ struct YouTubeAudioSourceControls: View {
                                 let alert = NSAlert()
                                 alert.messageText = "Use imported original audio"
                                 alert.informativeText = "Choose how to use \(file.lastPathComponent). Transcription can be selected separately below."
-                                alert.addButton(withTitle: "Use for exports only")
-                                alert.addButton(withTitle: "Use for playback and exports")
+                                alert.addButton(withTitle: "Keep YouTube playback audio")
+                                alert.addButton(withTitle: "Play the imported audio")
                                 alert.addButton(withTitle: "Cancel")
                                 let answer = alert.runModal()
                                 guard answer != .alertThirdButtonReturn else { return }
@@ -163,7 +138,7 @@ struct OriginalAudioImportFields: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
-                Text(selection.originalAudio?.lastPathComponent ?? (canChoose ? "Extract from YouTube when exporting" : blockedMessage))
+                Text(selection.originalAudio?.lastPathComponent ?? (canChoose ? "No original audio file selected" : blockedMessage))
                     .lineLimit(2).textSelection(.enabled)
                 Spacer()
                 Button("Choose Audio File…") {
@@ -176,8 +151,8 @@ struct OriginalAudioImportFields: View {
             }
             if selection.originalAudio != nil {
                 Picker("Use original audio", selection: $selection.originalAudioPlayback) {
-                    Text("Use for exports only").tag(false)
-                    Text("Use for playback and exports").tag(true)
+                    Text("Keep YouTube playback audio").tag(false)
+                    Text("Play the imported audio").tag(true)
                 }.pickerStyle(.radioGroup)
                 Picker("Transcription source", selection: $selection.originalAudioTranscription) {
                     Text("YouTube video").tag(false)

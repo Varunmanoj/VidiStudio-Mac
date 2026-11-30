@@ -314,7 +314,7 @@ private struct NewProjectView: View {
                     }
                         .keyboardShortcut(.cancelAction)
                     Spacer()
-                    if assetMode == .existing, assets.adAudio != nil {
+                    if assetMode == .existing, assets.adAudio != nil, source != .youtube {
                         Button("Create Project & Combine", systemImage: "waveform.badge.plus") { createProject(combine: true) }
                             .disabled(!canCreate || studio.busy)
                             .help("Create the project, import these assets, and combine the described audio track")
@@ -342,13 +342,7 @@ private struct NewProjectView: View {
             youtubeFetchError = nil
         }
         .alert(studio.errorTitle, isPresented: Binding(get: { studio.error != nil }, set: { if !$0 { studio.dismissError() } })) {
-            if let recovery = studio.youtubeAudioExportRecovery {
-                Button("Choose Audio File…") { studio.chooseAudioForFailedExport(recovery) }
-                    .disabled(studio.busy)
-                Button("Cancel", role: .cancel) { studio.dismissError() }
-            } else {
-                Button("OK", role: .cancel) { studio.dismissError() }
-            }
+            Button("OK", role: .cancel) { studio.dismissError() }
         } message: {
             Text(studio.error ?? "")
         }
@@ -1318,13 +1312,7 @@ struct ContentView: View {
             if notification.object as? StudioModel !== studio, !studio.busy { studio.reload() }
         }
         .alert(studio.errorTitle, isPresented: Binding(get: { studio.error != nil }, set: { if !$0 { studio.dismissError() } })) {
-            if let recovery = studio.youtubeAudioExportRecovery {
-                Button("Choose Audio File…") { studio.chooseAudioForFailedExport(recovery) }
-                    .disabled(studio.busy)
-                Button("Cancel", role: .cancel) { studio.dismissError() }
-            } else {
-                Button("OK", role: .cancel) { studio.dismissError() }
-            }
+            Button("OK", role: .cancel) { studio.dismissError() }
         } message: {
             Text(studio.error ?? "")
         }
@@ -1651,13 +1639,7 @@ struct ProjectEditorWindow: View {
             }
         }
         .alert(studio.errorTitle, isPresented: Binding(get: { studio.error != nil }, set: { if !$0 { studio.dismissError() } })) {
-            if let recovery = studio.youtubeAudioExportRecovery {
-                Button("Choose Audio File…") { studio.chooseAudioForFailedExport(recovery) }
-                    .disabled(studio.busy)
-                Button("Cancel", role: .cancel) { studio.dismissError() }
-            } else {
-                Button("OK", role: .cancel) { studio.dismissError() }
-            }
+            Button("OK", role: .cancel) { studio.dismissError() }
         } message: {
             Text(studio.error ?? "")
         }

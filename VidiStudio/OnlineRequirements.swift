@@ -47,17 +47,10 @@ enum OnlineRequirements {
         if command == "check-sarvam-key" { return [.sarvam] }
         if geminiCommands.contains(command) { return [.gemini] }
         if narrationCommands.contains(command) { return settings.narrationService.map { [$0] } ?? [] }
-        if ["import-youtube", "read-youtube-metadata", "download-youtube-audio", "youtube-playback"].contains(command) { return [.youtube] }
+        if ["import-youtube", "youtube-playback"].contains(command) { return [.youtube] }
         if command == "download-voice" { return [.voices] }
         guard let project, project.isYouTubeURLProject else { return [] }
         if command == "prepare-video" { return [.youtube] }
-        if project.usesStandaloneYouTubeAudio && ["export-youtube-original-audio", "export-youtube-described-audio", "combine-imported-audio"].contains(command) {
-            let importedAD = extra.firstIndex(of: "--ad-source").map { i in extra.indices.contains(i + 1) && extra[i + 1] == "imported" } ?? false
-            let fullMix = project.importedAudioDescription?.mode == "fullMix"
-                && (command == "combine-imported-audio" || importedAD)
-            let soundtrack = extra.firstIndex(of: "--soundtrack-source").flatMap { i in extra.indices.contains(i + 1) ? extra[i + 1] : nil } ?? project.audioSources?.export ?? "youtube"
-            return fullMix || soundtrack == "imported" ? [] : [.youtube]
-        }
         return []
     }
 }

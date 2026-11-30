@@ -198,7 +198,7 @@ struct ImportExistingAssetsView: View {
     }
 
     private var canCombine: Bool {
-        (scope == .all || scope == .adAudio) && selection.adAudio != nil && (project.isYouTubeURLProject || project.hasFile(project.source))
+        (scope == .all || scope == .adAudio) && selection.adAudio != nil && (project.hasVideoExportSource || selection.localPlaybackVideo != nil)
     }
     private var replacementNames: [String] {
         var names: [String] = []
@@ -273,8 +273,8 @@ struct ImportExistingAssetsView: View {
                             .help("Choose narration-only audio or a full AD mix.")
                             Text(selection.adAudioMode.detail).font(.caption).foregroundStyle(.secondary)
                         }
-                        if selection.adAudio != nil {
-                            Text(selection.localPlaybackVideo == nil && project.usesStandaloneYouTubeAudio ? "Combine: described audio." : "Combine: selectable Original Audio and Audio Description tracks.")
+                        if canCombine {
+                            Text("Combine: selectable Original Audio and Audio Description tracks.")
                                 .font(.caption).foregroundStyle(.secondary)
                         }
                 }

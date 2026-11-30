@@ -716,7 +716,7 @@ struct StudioProject: Codable, Identifiable {
         importedAudioDescription?.mode == "fullMix" ? "Full AD mix" : "AD narration audio"
     }
     var canCombineImportedAudio: Bool {
-        importedAudioDescription != nil && (isYouTubeURLProject || hasFile(source))
+        importedAudioDescription != nil && hasVideoExportSource
     }
     var narrationSourceCounts: NarrationSourceCounts {
         var counts = NarrationSourceCounts()
@@ -1778,7 +1778,6 @@ final class StudioModel {
     var progress = 0.0
     var error: String?
     var errorTitle = StudioModel.defaultErrorTitle
-    var youtubeAudioExportRecovery: YouTubeAudioExportRecovery?
     var narrationFailureReport: NarrationFailureReport?
     var narrationVoiceReport: NarrationVoiceReport?
     /// Import reports produced during the current import batch. The editor
@@ -2016,7 +2015,6 @@ final class StudioModel {
     }
 
     func dismissError() {
-        youtubeAudioExportRecovery = nil
         error = nil
         errorTitle = StudioModel.defaultErrorTitle
     }
@@ -3342,7 +3340,6 @@ final class StudioModel {
             vertexConnectionIssue = nil
             if command != "vertex-check" { invalidateCloudPermissions() }
         }
-        youtubeAudioExportRecovery = nil
         var extra = command == "synthesize-tts" && !extra.contains("--segment") && !extra.contains("--changed") && !extra.contains("--regenerate-all")
             ? extra + ["--regenerate-all"] : extra
         errorTitle = StudioModel.defaultErrorTitle
@@ -3361,16 +3358,11 @@ final class StudioModel {
             completion?(nil)
             return
         }
-        if ["export-final-video", "export-selectable-video", "export-closed-audio-description-video", "export-open-audio-description-video", "export-closed-caption-video", "export-dual-closed-caption-video", "export-open-caption-video", "export-hls"].contains(command), let target, target.isYouTubeURLProject, !target.hasVideoExportSource {
-            errorTitle = "Video Export Isn’t Available"
+        if ["export-audio", "export-original-audio", "export-described-audio", "combine-imported-audio", "export-original-video", "export-final-video", "export-selectable-video", "export-closed-audio-description-video", "export-open-audio-description-video", "export-closed-caption-video", "export-dual-closed-caption-video", "export-open-caption-video", "export-hls"].contains(command), let target, target.isYouTubeURLProject, !target.hasVideoExportSource {
+            errorTitle = "Local Playback Video Required"
             error = "Choose a matching local playback video before exporting this project."
             if let cleanupURL { try? FileManager.default.removeItem(at: cleanupURL) }
             completion?(nil)
-            return
-        }
-        if ["export-original-audio", "export-described-audio"].contains(command), let target, target.usesStandaloneYouTubeAudio {
-            errorTitle = "Audio Export Isn’t Available"
-            error = "This project uses a YouTube link, so its original soundtrack is not stored on this Mac. You can still export narration-only audio or text."
             return
         }
         guard authorizeAIConnection(for: command, project: target) else {
@@ -3432,7 +3424,7 @@ final class StudioModel {
         if let target, !confirmNarrationVoiceChange(command, extra: extra, project: target) { return }
         let webPlaybackNeedsNarration = command == "export-hls"
             && (extra.contains("closed-description") || extra.contains("open-description"))
-        if (["export-final-video", "export-selectable-video", "export-closed-audio-description-video", "export-open-audio-description-video", "export-described-audio", "export-youtube-described-audio", "export-audio"].contains(command) || webPlaybackNeedsNarration), let target {
+        if (["export-final-video", "export-selectable-video", "export-closed-audio-description-video", "export-open-audio-description-video", "export-described-audio", "export-audio"].contains(command) || webPlaybackNeedsNarration), let target {
             guard requireCompleteNarrationForExport(project: target) else { return }
         }
         // Confirmation dialogs run their own event loop; recheck after they
@@ -3527,10 +3519,6 @@ final class StudioModel {
         var completedExportPaths: [String] = []
         var completionFailed = false
         var exportSummaryMessage: String?
-        let canRecoverYouTubeAudio = target?.allowsOriginalAudioImport == true &&
-            ["export-youtube-original-audio", "export-youtube-described-audio", "combine-imported-audio"].contains(command)
-        var youtubeAudioUnavailable = false
-        var deferredExportError: String?
         var importIssue: ImportIssueNotice?
         var completedProjectPath: String?
         progress = 0
@@ -3799,9 +3787,6 @@ final class StudioModel {
                            let data = try? JSONSerialization.data(withJSONObject: payload),
                            let notice = try? JSONDecoder().decode(ImportIssueNotice.self, from: data) {
                             importIssue = notice
-                        } else if canRecoverYouTubeAudio {
-                            youtubeAudioUnavailable = youtubeAudioUnavailable || event["recovery"] as? String == "choose-original-audio"
-                            deferredExportError = detail
                         } else {
                             reportIssue(issue, technicalDetails: detail, context: "Run \(command)")
                         }
@@ -3909,15 +3894,9 @@ final class StudioModel {
             if operationWasCancelled {
                 message = makingAICopy ? "AI copy cancelled." : exportWasCancelled ? "Export cancelled." : "Operation cancelled."
                 if makingAICopy { AccessibilityNotification.Announcement(message).post() }
-            } else if task.terminationStatus != 0 && youtubeAudioUnavailable, let target {
-                youtubeAudioExportRecovery = YouTubeAudioExportRecovery(project: target, command: command, arguments: extra)
-                present(UserFacingIssue(
-                    title: "YouTube Audio Couldn’t Be Retrieved",
-                    message: "Choose a matching audio file to retry this export with the same format and narration choices. The file will be checked against the video duration before use. Existing exports are unchanged."
-                ), technicalDetails: deferredExportError, context: "Retrieve YouTube audio")
             } else if task.terminationStatus != 0 && self.error == nil && !(vertexSettingsCheck && vertexConnectionIssue != nil) && !staleKeyCheck {
-                reportIssue(UserFacingIssue.forEngine(command: command, technicalDetails: deferredExportError),
-                        technicalDetails: deferredExportError, context: "\(command) stopped")
+                reportIssue(UserFacingIssue.forEngine(command: command, technicalDetails: nil),
+                        technicalDetails: nil, context: "\(command) stopped")
             }
             if task.terminationStatus == 0 {
                 if let exportSummaryMessage { message = exportSummaryMessage }
@@ -4176,7 +4155,7 @@ final class StudioModel {
             }
             execute(
                 "combine-imported-audio",
-                extra: (result.usesStandaloneYouTubeAudio ? ["--audio-only", "--media-format", "wav"] : ["--audio-presentation", "selectable", "--captions", "none", "--media-format", "mov"])
+                extra: ["--audio-presentation", "selectable", "--captions", "none", "--media-format", "mov"]
                     + (replaceExisting ? ["--replace-existing"] : []),
                 project: result
             ) { combined in completion?(combined ?? result) }
@@ -4205,7 +4184,7 @@ final class StudioModel {
         guard !busy else { return }
         execute(
             "combine-imported-audio",
-            extra: (project.usesStandaloneYouTubeAudio ? ["--audio-only", "--media-format", "wav"] : ["--audio-presentation", "selectable", "--captions", "none", "--media-format", "mov"])
+            extra: ["--audio-presentation", "selectable", "--captions", "none", "--media-format", "mov"]
                 + (replacingExisting ? ["--replace-existing"] : []),
             project: project,
             completion: completion

@@ -64,8 +64,6 @@ enum StudioExportAction: Hashable {
     case openCaptionVideo(content: String, format: String)
     case originalAudio(format: String)
     case describedAudio(format: String)
-    case youtubeOriginalAudio(format: String)
-    case youtubeDescribedAudio(format: String)
     case narrationAudio(format: String)
     case text(content: String, format: String)
     case webPlayback(audio: String, captions: VideoCaptionOption)
@@ -80,8 +78,6 @@ enum StudioExportAction: Hashable {
         case .openCaptionVideo: return "export-open-caption-video"
         case .originalAudio: return "export-original-audio"
         case .describedAudio: return "export-described-audio"
-        case .youtubeOriginalAudio: return "export-youtube-original-audio"
-        case .youtubeDescribedAudio: return "export-youtube-described-audio"
         case .narrationAudio: return "export-audio"
         case .text: return "export-subtitles"
         case .webPlayback: return "export-hls"
@@ -101,7 +97,7 @@ enum StudioExportAction: Hashable {
         case .closedCaptionVideo(let content, let format), .openCaptionVideo(let content, let format):
             return ["--content", content, "--media-format", format]
         case .dualClosedCaptionVideo(let format), .originalAudio(let format), .describedAudio(let format),
-             .youtubeOriginalAudio(let format), .youtubeDescribedAudio(let format), .narrationAudio(let format):
+             .narrationAudio(let format):
             return ["--media-format", format]
         case .text(let content, let format):
             return ["--content", content, "--format", format]
@@ -126,7 +122,7 @@ enum StudioExportAction: Hashable {
         case .importedMixedVideo(let captions, let format):
             descriptor = ("Open Audio Description" + captions.exportTypeSuffix, format)
         case .importedDescribedAudio(let format):
-            descriptor = (project.usesStandaloneYouTubeAudio ? "YouTube Studio Audio Description" : "Final Audio with Audio Description", format)
+            descriptor = ("Final Audio with Audio Description", format)
         case .closedCaptionVideo(let content, let format):
             descriptor = ("\(content == "combined" ? "AD Transcript" : "Transcript") Closed Caption Video", format)
         case .dualClosedCaptionVideo(let format):
@@ -137,10 +133,6 @@ enum StudioExportAction: Hashable {
             descriptor = ("Original Video Audio", format)
         case .describedAudio(let format):
             descriptor = ("Final Audio with Audio Description", format)
-        case .youtubeOriginalAudio(let format):
-            descriptor = ("YouTube Audio Only", format)
-        case .youtubeDescribedAudio(let format):
-            descriptor = ("YouTube Studio Audio Description", format)
         case .narrationAudio(let format):
             descriptor = ("Narration Audio", format)
         case .text(let content, let format):
@@ -289,8 +281,6 @@ private enum VideoTranscriptChoice: String, CaseIterable, Identifiable {
 private enum AudioExportChoice: String, CaseIterable, Identifiable {
     case original
     case described
-    case youtubeOriginal
-    case youtubeDescribed
     case narration
 
     var id: Self { self }
@@ -298,8 +288,6 @@ private enum AudioExportChoice: String, CaseIterable, Identifiable {
         switch self {
         case .original: return "Original Video Audio"
         case .described: return "Final Audio with Audio Description"
-        case .youtubeOriginal: return "YouTube Audio Only"
-        case .youtubeDescribed: return "YouTube Audio with Narration"
         case .narration: return "Narration Audio Only"
         }
     }
@@ -307,8 +295,6 @@ private enum AudioExportChoice: String, CaseIterable, Identifiable {
         switch self {
         case .original: return .originalAudio(format: format)
         case .described: return .describedAudio(format: format)
-        case .youtubeOriginal: return .youtubeOriginalAudio(format: format)
-        case .youtubeDescribed: return .youtubeDescribedAudio(format: format)
         case .narration: return .narrationAudio(format: format)
         }
     }
@@ -369,31 +355,31 @@ struct ExportDialog: View {
         self.studio = studio
         self.busy = busy
         self.perform = perform
-        let firstText = ["transcript", "summary", "descriptions", "combined"]
+        let firstText = project.usesStandaloneYouTubeAudio ? "transcript" : ["transcript", "summary", "descriptions", "combined"]
             .first(where: project.canExportText) ?? "transcript"
-        _category = State(initialValue: project.isYouTubeURLProject && !project.hasVideoExportSource ? .audio : .video)
+        _category = State(initialValue: project.isYouTubeURLProject && !project.hasVideoExportSource ? .text : .video)
         let narrationReady = project.hasCompleteExportNarration()
         let importedReady = project.importedAudioDescription != nil
         _adSource = State(initialValue: importedReady && !narrationReady ? .imported : .generated)
         _videoAudio = State(initialValue: narrationReady || importedReady ? .closedDescription : .original)
         _webAudio = State(initialValue: narrationReady ? .closedDescription : .original)
         _videoTranscript = State(initialValue: !narrationReady && project.canExportText("transcript") ? .transcriptClosed : .none)
-        _audioChoice = State(initialValue: project.usesStandaloneYouTubeAudio ? .youtubeOriginal : narrationReady ? .described : .original)
+        _audioChoice = State(initialValue: narrationReady ? .described : .original)
         _textContent = State(initialValue: firstText)
         _textFormat = State(initialValue: firstText == "summary" ? "md" : "srt")
         _openCaptionAction = State(initialValue: nil)
     }
 
     private var availableCategories: [ExportCategory] {
-        project.isYouTubeURLProject && !project.hasVideoExportSource ? [.audio, .text] : ExportCategory.allCases
+        project.isYouTubeURLProject && !project.hasVideoExportSource ? [.text] : ExportCategory.allCases
     }
 
     private var audioChoices: [AudioExportChoice] {
-        project.usesStandaloneYouTubeAudio ? [.youtubeOriginal, .narration, .youtubeDescribed] : [.original, .described, .narration]
+        [.original, .described, .narration]
     }
 
     private var textFormats: [String] {
-        textContent == "summary" ? ["md"] : ["srt", "vtt", "txt", "json"]
+        project.usesStandaloneYouTubeAudio ? ["srt", "vtt"] : textContent == "summary" ? ["md"] : ["srt", "vtt", "txt", "json"]
     }
 
     private var selectedAction: StudioExportAction? {
@@ -417,7 +403,7 @@ struct ExportDialog: View {
                     : .mixedVideo(captions: videoTranscript.captions, format: videoFormat)
             }
         case .audio:
-            if (audioChoice == .described || audioChoice == .youtubeDescribed), adSource == .imported {
+            if (audioChoice == .described), adSource == .imported {
                 return .importedDescribedAudio(format: audioFormat)
             }
             return audioChoice.action(format: audioFormat)
@@ -520,16 +506,13 @@ struct ExportDialog: View {
                                 },
                                 selection: $audioChoice
                             )
-                            if audioChoice == .described || audioChoice == .youtubeDescribed { adSourcePicker }
-                            if project.usesStandaloneYouTubeAudio, let studio {
-                                YouTubeAudioSourceControls(studio: studio, project: project, compact: true)
-                            }
+                            if audioChoice == .described { adSourcePicker }
                         }
                     case .text:
                         Section("Text Content") {
                             ExportRadioGroup(
                                 title: "Content",
-                                options: textTypes.map { option in
+                                options: textTypes.filter { !project.usesStandaloneYouTubeAudio || $0.content == "transcript" }.map { option in
                                     (option.content, option.title, project.canExportText(option.content))
                                 },
                                 selection: $textContent
@@ -649,6 +632,9 @@ struct ExportDialog: View {
     private func canPerform(_ action: StudioExportAction) -> Bool {
         guard OnlineRequirements.services(action.command, project: project, settings: studio?.settings ?? StudioSettings(), extra: action.arguments)
             .allSatisfy({ ConnectivityService.shared.available($0) }) else { return false }
+        if project.usesStandaloneYouTubeAudio {
+            guard case .text("transcript", let format) = action, ["srt", "vtt"].contains(format) else { return false }
+        }
         switch action {
         case .selectableVideo(let captions, _), .mixedVideo(let captions, _):
             guard project.hasVideoExportSource, project.hasCompleteExportNarration(), !project.hasDescriptionTimingIssues else { return false }
@@ -667,10 +653,6 @@ struct ExportDialog: View {
             return project.hasVideoExportSource && project.hasVideoExportAudio
         case .describedAudio:
             return project.hasCompleteExportNarration() && !project.hasDescriptionTimingIssues
-        case .youtubeOriginalAudio:
-            return project.usesStandaloneYouTubeAudio
-        case .youtubeDescribedAudio:
-            return project.usesStandaloneYouTubeAudio && (project.hasCompleteExportNarration() || (project.duration > 0 && project.importedAudioDescription != nil))
         case .narrationAudio:
             return project.hasCompleteExportNarration()
         case .text(let content, _):
