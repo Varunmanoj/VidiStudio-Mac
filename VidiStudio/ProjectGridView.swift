@@ -88,12 +88,12 @@ struct ProjectGridView: View {
         Button("Open in Project Folder", systemImage: "folder") {
                             if let folder = project.folder { NSWorkspace.shared.open(folder) }
                         }
-                        if studio.settings.developerMode {
+                        if studio.settings.developerModeEnabled {
                             Button("Open Project Configuration", systemImage: "doc.text") {
                                 openProjectConfiguration(project, studio: studio)
                             }
                         }
-                        ProjectAnalysisMenu(project: project, busy: busy, hasApiKey: hasApiKey, apiKeyVerified: apiKeyVerified, aiProcessingBlocked: aiProcessingBlocked) { command in
+                        ProjectAnalysisMenu(project: project, busy: busy, managedAnalysis: studio.managedAnalysisModel(for: project) != nil, hasApiKey: hasApiKey, apiKeyVerified: apiKeyVerified, aiProcessingBlocked: aiProcessingBlocked) { command in
                             process(project, command)
                         }
                         .disabled(project.integrityPlaceholder == true)
@@ -251,7 +251,7 @@ struct AllProjectsActions {
         case "delete-content": return project.hasGeneratedContent
         case "prepare-video": return !project.isYouTubeURLProject || ConnectivityService.shared.available(.youtube)
         case "analyze", "transcribe", "generate-summary", "generate-ad-cues":
-            return !project.requiresLocalYouTubePlayback && studio.hasValidApiKey
+            return !project.requiresLocalYouTubePlayback && studio.canUseAI(for: project)
                 && ConnectivityService.shared.available(.gemini) && (action != "generate-ad-cues" || project.canGenerateDescriptions)
         default: return false
         }

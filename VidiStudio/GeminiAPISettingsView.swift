@@ -89,7 +89,6 @@ struct GeminiAPISettingsView: View {
     @State private var vertexKey = ""
     @State private var vertexStatus = ""
     @State private var keyDebounceTask: Task<Void, Never>?
-    @State private var showingDeleteConfirmation = false
     @State private var advancedExpanded = false
     @State private var apiKey: String
 
@@ -124,6 +123,7 @@ struct GeminiAPISettingsView: View {
     }
 
     private let apiKeyPage = URL(string: "https://aistudio.google.com/api-keys")!
+    private let aiProviders = [("vidi", "Vidi Account"), ("developer", "Gemini Developer API"), ("vertex", "Vertex AI")]
 
     private func choiceMenu(_ selection: Binding<String>, options: [(String, String)]) -> some View {
         ForEach(options, id: \.0) { option in
@@ -134,12 +134,28 @@ struct GeminiAPISettingsView: View {
     var body: some View {
         Section("AI provider") {
             Picker("Provider", selection: $studio.settings.aiProvider) {
-                Text("Gemini Developer API").tag("developer")
-                Text("Vertex AI").tag("vertex")
-            }.contextMenu { choiceMenu($studio.settings.aiProvider, options: [("developer", "Gemini Developer API"), ("vertex", "Vertex AI")]) }
+                ForEach(aiProviders, id: \.0) { provider in
+                    Text(provider.1).tag(provider.0)
+                }
+            }.contextMenu { choiceMenu($studio.settings.aiProvider, options: aiProviders) }
         }.disabled(studio.busy)
         outputLanguageSections
-        if studio.settings.aiProvider == "vertex" { vertexSettings } else { developerSettings }
+        switch studio.settings.aiProvider {
+        case "vidi":
+            creditModelSections
+            vertexSettings(cloudOnly: true)
+        case "vertex": vertexSettings()
+        default: developerSettings
+        }
+    }
+
+    @ViewBuilder private var creditModelSections: some View {
+        let groups = VertexModelPolicy.bundled?.projectModelGroups ?? []
+        ForEach(groups.filter { $0.title == "Local video" || $0.title == "YouTube video" }) { group in
+            Section(group.title) {
+                ForEach(group.rows) { row in creditModelPicker(row) }
+            }
+        }
     }
 
     private func clearVertexTestResult() {
@@ -150,6 +166,7 @@ struct GeminiAPISettingsView: View {
 
     private func storeVertexKey(_ value: String) {
         if KeychainStore.vertex.write(value) {
+            if !studio.settings.hasPersonalGeminiKey { studio.settings.developerMode = false }
             studio.settings.vertexCredentialRevision += 1
             vertexKey = ""
             vertexStatus = value.isEmpty ? "Key removed" : "Key saved"
@@ -176,24 +193,27 @@ struct GeminiAPISettingsView: View {
     }
 
     @ViewBuilder private var googleSignInActions: some View {
-        Button(studio.settings.vertexConnected ? "Reconnect Google Account" : "Sign in with Google") { updateGoogleSignIn(disconnect: false) }
+        Button(studio.settings.vertexConnected ? "Reconnect Google Account" : "Sign in to Google Cloud", systemImage: "person.crop.circle") { updateGoogleSignIn(disconnect: false) }
             .disabled(YouTubeService.shared.signingIn)
         Button("Remove Google sign-in", systemImage: "trash", role: .destructive) { removingGoogleSignIn = true }
             .disabled(!studio.settings.vertexConnected || YouTubeService.shared.signingIn)
     }
 
     private var testVertexConnection: some View {
-        Button("Test Connection") { studio.execute("vertex-check", vertexSettingsCheck: true) }
+        Button("Test Connection", systemImage: "checkmark.circle") { studio.execute("vertex-check", vertexSettingsCheck: true) }
             .disabled(!studio.settings.canTestVertexConnection)
     }
 
-    @ViewBuilder private var vertexSettings: some View {
-        Section("Vertex AI") {
-            Picker("Authentication", selection: $studio.settings.vertexAuth) {
-                Text("Google sign-in").tag("signin")
-                Text("Express API key").tag("express")
-            }.contextMenu { choiceMenu($studio.settings.vertexAuth, options: [("signin", "Google sign-in"), ("express", "Express API key")]) }
-            if studio.settings.vertexAuth == "express" {
+    @ViewBuilder private func vertexSettings(cloudOnly: Bool = false) -> some View {
+        let express = !cloudOnly && studio.settings.vertexAuth == "express"
+        Section(cloudOnly ? "Google Cloud connection" : "Vertex AI") {
+            if !cloudOnly {
+                Picker("Authentication", selection: $studio.settings.vertexAuth) {
+                    Text("Google sign-in").tag("signin")
+                    Text("Express API key").tag("express")
+                }.contextMenu { choiceMenu($studio.settings.vertexAuth, options: [("signin", "Google sign-in"), ("express", "Express API key")]) }
+            }
+            if express {
                 SecureField("Vertex AI express API key", text: $vertexKey)
                 HStack { expressKeyActions }.contextMenu { expressKeyActions }
                 if KeychainStore.vertex.containsValue() { Text("Express key saved") }
@@ -202,15 +222,17 @@ struct GeminiAPISettingsView: View {
                     guard studio.settings.vertexProject != id else { return }
                     studio.settings.selectVertexProject(id)
                 })
-                CloudSettingsPicker(label: "Google Cloud project ID", project: nil, selection: project,
-                                    connected: studio.settings.vertexConnected, accountSession: studio.cloudPermissionsSession)
-                if studio.settings.vertexConnected, !project.wrappedValue.isEmpty {
-                    VertexProjectAPIStatus(project: project.wrappedValue, studio: studio)
-                        .id(project.wrappedValue)
+                if !cloudOnly || studio.settings.vertexConnected {
+                    CloudSettingsPicker(label: "Google Cloud project ID", project: nil, selection: project,
+                                        connected: studio.settings.vertexConnected, accountSession: studio.cloudPermissionsSession)
+                    if studio.settings.vertexConnected, !project.wrappedValue.isEmpty {
+                        VertexProjectAPIStatus(project: project.wrappedValue, studio: studio)
+                            .id(project.wrappedValue)
+                    }
+                    CloudSettingsPicker(label: "Cloud Storage bucket", project: studio.settings.vertexProject,
+                                        selection: $studio.settings.vertexBucket, connected: studio.settings.vertexConnected,
+                                        accountSession: studio.cloudPermissionsSession)
                 }
-                CloudSettingsPicker(label: "Cloud Storage bucket", project: studio.settings.vertexProject,
-                                    selection: $studio.settings.vertexBucket, connected: studio.settings.vertexConnected,
-                                    accountSession: studio.cloudPermissionsSession)
                 let connected = studio.settings.vertexConnected
                 Label(connected ? "Google account connected" : "Signed out",
                       systemImage: connected ? "checkmark.circle.fill" : "person.crop.circle")
@@ -230,24 +252,26 @@ struct GeminiAPISettingsView: View {
                         Text("This removes Google Cloud access from this Mac. Your YouTube accounts and projects stay available.")
                     }
             }
-            HStack(spacing: 8) {
-                testVertexConnection.contextMenu { testVertexConnection }
-                if studio.vertexConnectionVerified && studio.settings.canTestVertexConnection {
-                    Image(systemName: "checkmark.circle.fill")
-                        .foregroundStyle(.green)
-                        .accessibilityLabel("Vertex AI connection verified")
-                        .accessibilityIdentifier("vertex-test-status")
-                        .help("Vertex AI connection verified")
+            if !cloudOnly || studio.settings.vertexConnected {
+                HStack(spacing: 8) {
+                    testVertexConnection.contextMenu { testVertexConnection }
+                    if studio.vertexConnectionVerified && studio.settings.canTestVertexConnection {
+                        Image(systemName: "checkmark.circle.fill")
+                            .foregroundStyle(.green)
+                            .accessibilityLabel("Vertex AI connection verified")
+                            .accessibilityIdentifier("vertex-test-status")
+                            .help("Vertex AI connection verified")
+                    }
+                }
+                .onChange(of: studio.vertexConnectionVerified) { _, verified in
+                    if verified {
+                        NSAccessibility.post(element: NSApp as Any, notification: .announcementRequested,
+                            userInfo: [.announcement: "Vertex AI connection verified", .priority: NSAccessibilityPriorityLevel.medium.rawValue])
+                    }
                 }
             }
-            .onChange(of: studio.vertexConnectionVerified) { _, verified in
-                if verified {
-                    NSAccessibility.post(element: NSApp as Any, notification: .announcementRequested,
-                        userInfo: [.announcement: "Vertex AI connection verified", .priority: NSAccessibilityPriorityLevel.medium.rawValue])
-                }
-            }
-            if !vertexStatus.isEmpty { Text(vertexStatus) }
-            if studio.settings.vertexAuth == "express", let issue = studio.vertexConnectionIssue {
+            if express && !vertexStatus.isEmpty { Text(vertexStatus) }
+            if express, let issue = studio.vertexConnectionIssue {
                 VertexSettingsWarning(issue: issue)
             } else if !studio.vertexConnectionMessage.isEmpty { Text(studio.vertexConnectionMessage) }
         }.disabled(studio.busy)
@@ -255,11 +279,10 @@ struct GeminiAPISettingsView: View {
         .onChange(of: studio.settings.vertexProject) { clearVertexTestResult() }
         .onChange(of: studio.settings.vertexBucket) { clearVertexTestResult() }
         .onChange(of: studio.settings.vertexCredentialRevision) { clearVertexTestResult() }
-        let express = studio.settings.vertexAuth == "express"
         let groups = VertexModelPolicy.bundled?.projectModelGroups ?? []
-        ForEach(groups.filter { !express || !$0.signInOnly }) { group in
+        ForEach(groups.filter { cloudOnly ? studio.settings.vertexConnected && $0.signInOnly : !express || !$0.signInOnly }) { group in
             Section(group.title) {
-                ForEach(group.rows.filter { !express || $0.signInOnly != true }) { row in
+                ForEach(group.rows.filter { (!express || $0.signInOnly != true) && (!cloudOnly || $0.stage != "tts_audio") }) { row in
                     vertexModelPicker(row, express: express)
                 }
             }
@@ -317,6 +340,14 @@ struct GeminiAPISettingsView: View {
         .disabled(!canSelect() || choices.isEmpty)
     }
 
+    private func requestKeyDeletion() {
+        guard hasApiKey, !studio.busy, DeletionConfirmation.askToDeleteAPIKey(for: "Gemini"),
+              hasApiKey, !studio.busy else { return }
+        keyDebounceTask?.cancel()
+        studio.deleteGeminiApiKey()
+        apiKey = ""
+    }
+
     @ViewBuilder private var developerSettings: some View {
         Section {
             HStack(spacing: 8) {
@@ -351,10 +382,7 @@ struct GeminiAPISettingsView: View {
                     .accessibilityIdentifier("gemini-key-status")
 
                 if hasApiKey {
-                    Button(role: .destructive) {
-                        guard hasApiKey, !studio.busy else { return }
-                        showingDeleteConfirmation = true
-                    } label: {
+                    Button(role: .destructive, action: requestKeyDeletion) {
                         Image(systemName: "trash")
                             .foregroundStyle(.red)
                     }
@@ -363,20 +391,8 @@ struct GeminiAPISettingsView: View {
                     .help("Delete API key from Keychain")
                     .accessibilityLabel("Delete Gemini API key")
                     .accessibilityIdentifier("gemini-key-delete-icon")
+                    .contextMenu { Button("Delete Gemini API Key…", systemImage: "trash", role: .destructive, action: requestKeyDeletion) }
                 }
-            }
-            .alert("Delete Gemini API Key?", isPresented: $showingDeleteConfirmation) {
-                Button("Delete API Key", role: .destructive) {
-                    guard hasApiKey, !studio.busy else { return }
-                    keyDebounceTask?.cancel()
-                    studio.deleteGeminiApiKey()
-                    apiKey = ""
-                }
-                // Removing a local credential must remain available offline.
-                .disabled(!hasApiKey || studio.busy)
-                Button("Cancel", role: .cancel) {}
-            } message: {
-                Text("Are you sure you want to delete your Gemini API key from macOS Keychain? You will need to enter a new key to use AI features.")
             }
             HStack(spacing: 8) {
                 Button(studio.geminiModelsLoaded ? "Check API Key & Reload Models" : "Check API Key & Plan", systemImage: "arrow.clockwise") {
@@ -500,6 +516,16 @@ struct GeminiAPISettingsView: View {
                 return values.count == 1 ? values.first! : "auto"
             }, set: { studio.settings.defaultOutputLanguage = $0 }))
         } header: { Text("Language").accessibilityAddTraits(.isHeader).accessibilityHeading(.h2) }
+    }
+
+    private func creditModelPicker(_ row: VertexModelPolicy.ProjectModelRow) -> some View {
+        let account = BillingAccount.shared
+        let speech = row.stage == "tts_audio"
+        let analysis = account.managedAnalysisOptions(studio.settings)
+        let models = speech ? account.narrationChoices("gemini")?.models ?? [] :
+            row.stage == "transcript" ? account.speechTranscriptionModels + analysis : analysis
+        let key = speech ? (row.id == "tts_audio" ? "narration.gemini.model" : "narration.gemini.model.youtube") : "analysis.gemini." + row.id
+        return CreditSettingsChoice(studio: studio, title: row.label, key: key, options: models.map { ($0, modelDisplayName($0)) })
     }
 
     private func modelBinding(_ row: VertexModelPolicy.ProjectModelRow) -> Binding<String> {

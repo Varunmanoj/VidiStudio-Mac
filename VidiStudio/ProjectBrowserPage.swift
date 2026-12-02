@@ -4,14 +4,15 @@ import AppKit
 struct ProjectAnalysisMenu: View {
     let project: StudioProject
     let busy: Bool
+    var managedAnalysis = false
     var hasApiKey: Bool = true
     var apiKeyVerified: Bool? = nil
     var aiProcessingBlocked: Bool = false
     let perform: (String) -> Void
 
-    private var hasValidApiKey: Bool { !project.requiresLocalYouTubePlayback && hasApiKey && apiKeyVerified != false && !aiProcessingBlocked && ConnectivityService.shared.available(.gemini) }
+    private var hasValidApiKey: Bool { !project.requiresLocalYouTubePlayback && (managedAnalysis || hasApiKey && apiKeyVerified != false && !aiProcessingBlocked) && ConnectivityService.shared.available(.gemini) }
     private var isApiKeyInvalid: Bool { hasApiKey && apiKeyVerified == false }
-    private var aiBlockedHelp: String? { project.requiresLocalYouTubePlayback ? YouTubeVideo.privateAnalysisMessage : ConnectivityService.shared.reason(.gemini) ?? (aiProcessingBlocked ? "Gemini AI processing is paused after a quota or service error. Retry AI from the warning banner or open Gemini settings." : nil) }
+    private var aiBlockedHelp: String? { project.requiresLocalYouTubePlayback ? YouTubeVideo.privateAnalysisMessage : ConnectivityService.shared.reason(.gemini) ?? (managedAnalysis ? "Review the Vidi credit quote before starting." : aiProcessingBlocked ? "Gemini AI processing is paused after a quota or service error. Retry AI from the warning banner or open Gemini settings." : nil) }
 
     var body: some View {
         Menu("Analysis", systemImage: "sparkles") {
@@ -46,6 +47,7 @@ struct ProjectAnalysisMenu: View {
 }
 
 struct ProjectBrowserPage: View {
+    @Environment(\.openSettings) private var openSettings
     @Environment(\.openWindow) private var openWindow
     let studio: StudioModel
     let projects: [StudioProject]
@@ -132,34 +134,14 @@ struct ProjectBrowserPage: View {
             .padding(.top, 20)
             .padding(.bottom, 14)
 
-            if !hasApiKey {
-                HStack(spacing: 12) {
-                    Image(systemName: "key.slash.fill")
-                        .font(.title2)
-                        .foregroundStyle(.orange)
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text("Gemini API Key Required")
-                            .font(.headline)
-                        Text("Enter your Gemini API key in Settings → Gemini to enable video transcription, summaries, audio descriptions, and narration across VidiStudio.")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
-                    Spacer()
-                    Button("Open Gemini Settings…") {
-                        openGeminiSettings()
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .controlSize(.regular)
+            if !hasApiKey && !studio.settings.hasPersonalGeminiKey && BillingAccount.shared.needsSignInOrCredits {
+                AIAccountAccessNotice(account: BillingAccount.shared, openAISettings: openGeminiSettings) {
+                    SettingsSectionRequest.request("Account and billing")
+                    openSettings()
                 }
-                .padding(12)
-                .background(.orange.opacity(0.12), in: RoundedRectangle(cornerRadius: 10))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 10)
-                        .stroke(.orange.opacity(0.3), lineWidth: 1)
-                )
                 .padding(.horizontal, 20)
                 .padding(.bottom, 12)
-            } else if apiKeyVerified == false {
+            } else if apiKeyVerified == false && !BillingAccount.shared.hasAvailableCredits && studio.settings.aiProvider != "vidi" {
                 HStack(spacing: 12) {
                     Image(systemName: "exclamationmark.octagon.fill")
                         .font(.title2)
@@ -407,12 +389,12 @@ struct ProjectBrowserPage: View {
         Button("Open in Project Folder", systemImage: "folder") {
             if let folder = project.folder { NSWorkspace.shared.open(folder) }
         }
-        if studio.settings.developerMode {
+        if studio.settings.developerModeEnabled {
             Button("Open Project Configuration", systemImage: "doc.text") {
                 openProjectConfiguration(project, studio: studio)
             }
         }
-        ProjectAnalysisMenu(project: project, busy: busy, hasApiKey: hasApiKey, apiKeyVerified: apiKeyVerified, aiProcessingBlocked: aiProcessingBlocked) { command in
+        ProjectAnalysisMenu(project: project, busy: busy, managedAnalysis: studio.managedAnalysisModel(for: project) != nil, hasApiKey: hasApiKey, apiKeyVerified: apiKeyVerified, aiProcessingBlocked: aiProcessingBlocked) { command in
             process(project, command)
         }
         .disabled(project.integrityPlaceholder == true)

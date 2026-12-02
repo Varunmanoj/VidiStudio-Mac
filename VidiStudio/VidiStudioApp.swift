@@ -53,8 +53,13 @@ final class VidiStudioAppDelegate: NSObject, NSApplicationDelegate {
             MainActor.assumeIsolated { Self.handleTextShortcut(event) }
         }
     }
-    func applicationDidBecomeActive(_ notification: Notification) { menus.refresh() }
+    func applicationDidBecomeActive(_ notification: Notification) {
+        menus.refresh()
+        BillingAccount.shared.startMonitoring()
+        Task { await BillingAccount.shared.perform("account-dashboard") }
+    }
     func applicationWillTerminate(_ notification: Notification) {
+        BillingAccount.shared.stopMonitoring()
         menus.stop()
         if let textShortcutMonitor { NSEvent.removeMonitor(textShortcutMonitor) }
     }
@@ -168,17 +173,19 @@ private struct NewProjectCommands: Commands {
                 beginNewProject(source: .youtube)
             }
             .disabled(!studio.canBeginNewProject)
-            Button("New Cloud Project…", systemImage: "cloud") {
-                beginNewProject(source: .cloud)
+            if studio.showsCloudStorageCommands {
+                Button("New Cloud Project…", systemImage: "cloud") {
+                    beginNewProject(source: .cloud)
+                }
+                .disabled(!studio.canBeginNewProject || !studio.settings.vertexConnected)
+                Divider()
+                Button("Open Cloud Videos…", systemImage: "icloud.and.arrow.down") {
+                    openWindow(id: "studio")
+                    studio.openCloudVideos()
+                }
+                .keyboardShortcut(StudioShortcut.cloudBrowser.key, modifiers: StudioShortcut.cloudBrowser.modifiers)
+                .disabled(!studio.canOpenCloudVideos)
             }
-            .disabled(!studio.canBeginNewProject || !studio.settings.vertexConnected)
-            Divider()
-            Button("Open Cloud Videos…", systemImage: "icloud.and.arrow.down") {
-                openWindow(id: "studio")
-                studio.openCloudVideos()
-            }
-            .keyboardShortcut(StudioShortcut.cloudBrowser.key, modifiers: StudioShortcut.cloudBrowser.modifiers)
-            .disabled(!studio.canOpenCloudVideos)
         }
     }
 

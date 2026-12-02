@@ -113,14 +113,15 @@ struct SettingsView: View {
     @State private var searchHighlightColorRequest = 0
     @State private var expandedPromptStages: Set<String> = []
     @State private var finderExtensionEnabled = FIFinderSyncController.isExtensionEnabled
+    private let accountSection = "Account and billing"
     private var section: String { studio.settingsSection }
     private var sections: [String] {
         var sections = ["Appearance", "Projects", "Narration", "Gemini", "YouTube Accounts"]
-        if studio.settings.developerMode { sections.append("Developer prompts") }
+        if studio.settings.developerModeEnabled { sections.append("Developer prompts") }
         sections += ["Storage", "Help", "About"]
         return sections
     }
-    private let sectionIcons = ["Appearance": "circle.lefthalf.filled", "Projects": "rectangle.stack", "Narration": "speaker.wave.2", "Gemini": "sparkles", "YouTube Accounts": "person.crop.circle", "Developer prompts": "text.bubble", "Storage": "folder", "Help": "questionmark.circle", "About": "info.circle"]
+    private let sectionIcons = [ "Appearance": "circle.lefthalf.filled", "Projects": "rectangle.stack", "Narration": "speaker.wave.2", "Gemini": "sparkles", "YouTube Accounts": "person.crop.circle", "Developer prompts": "text.bubble", "Storage": "folder", "Help": "questionmark.circle", "About": "info.circle"]
     private let promptStageOrder = ["multilingual_media", "transcript", "youtube_transcript", "summary", "audio_descriptions", "screen_text", "youtube_screen_text", "text_rewrite", "tts_audio"]
     private func prompt(_ stage: String, _ key: String) -> Binding<String> {
         Binding(get: { studio.settings.prompts[stage]?[key] ?? "" }, set: { studio.settings.prompts[stage, default: [:]][key] = $0 })
@@ -189,9 +190,45 @@ struct SettingsView: View {
         }
     }
 
+    private func canOpenSection(_ item: String) -> Bool { item == accountSection || sections.contains(item) }
+
+    private var sidebarSelection: Binding<String?> {
+        Binding(
+            get: { section == accountSection ? nil : section },
+            set: { selected in
+                if let selected, sections.contains(selected) { studio.settingsSection = selected }
+            }
+        )
+    }
+
+    private var accountNavigation: some View {
+        let isSelected = section == accountSection
+        return VStack(spacing: 8) {
+            Divider()
+            Button { studio.settingsSection = accountSection } label: {
+                Label(accountSection, systemImage: "creditcard")
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 7)
+            }
+            .buttonStyle(.bordered)
+            .tint(isSelected ? Color(nsColor: .controlAccentColor) : nil)
+            .accessibilityIdentifier("settings-account-navigation")
+            .accessibilityAddTraits(isSelected ? .isSelected : [])
+            .contextMenu {
+                Toggle(isOn: Binding(get: { section == accountSection }, set: { _ in studio.settingsSection = accountSection })) {
+                    Label(accountSection, systemImage: "creditcard")
+                }
+            }
+        }
+        .padding(.horizontal, 12)
+        .padding(.bottom, 10)
+        .background(.bar)
+    }
+
     var body: some View {
         NavigationSplitView {
-            List(sections, id: \.self, selection: $studio.settingsSection) { item in
+            List(sections, id: \.self, selection: sidebarSelection) { item in
                 Label {
                     Text(item == "Gemini" ? "AI" : item)
                 } icon: {
@@ -206,6 +243,7 @@ struct SettingsView: View {
             }
                 .listStyle(.sidebar)
                 .tint(Color(nsColor: .controlAccentColor))
+                .safeAreaInset(edge: .bottom, spacing: 0) { accountNavigation }
                 .navigationTitle("Settings")
                 .navigationSplitViewColumnWidth(min: 210, ideal: 240, max: 300)
         } detail: {
@@ -214,6 +252,7 @@ struct SettingsView: View {
             if studio.aiServiceIssue != nil && (section != "Gemini" || studio.settings.aiProvider != "vertex") {
                 AIServiceIssueBanner(studio: studio)
             }
+            if section == accountSection { AccountBillingSettings(settings: studio.settings) }
             if section == "About" { AboutSettingsView() }
             if section == "Help" { helpSection }
             if section == "Appearance" { appearanceSections }
@@ -245,11 +284,20 @@ struct SettingsView: View {
             if section == "Narration" {
                 Section {
                     Picker("Speech engine", selection: $studio.settings.ttsMode) {
+                        Label("Vidi Account", systemImage: "person.crop.circle").tag("vidi")
                         Label("Apple Voices", systemImage: "speaker.wave.2").tag("system")
                         Label("Piper Voices", systemImage: "waveform.circle").tag("piper")
                         Label("Gemini Voices", systemImage: "sparkles").tag("gemini")
                         Label("Sarvam Voices", systemImage: "waveform").tag("sarvam")
                         Label("ElevenLabs Voices", systemImage:"waveform").tag("elevenlabs")
+                    }
+                    .contextMenu {
+                        ForEach([("vidi", "Vidi Account", "person.crop.circle"), ("system", "Apple Voices", "speaker.wave.2"),
+                                 ("piper", "Piper Voices", "waveform.circle"), ("gemini", "Gemini Voices", "sparkles"),
+                                 ("sarvam", "Sarvam Voices", "waveform"), ("elevenlabs", "ElevenLabs Voices", "waveform")], id: \.0) { option in
+                            Toggle(option.1, systemImage: option.2, isOn: Binding(get: { studio.settings.ttsMode == option.0 },
+                                set: { if $0 { studio.settings.ttsMode = option.0 } }))
+                        }
                     }
                     Picker("Narration during playback", selection: $studio.settings.narrationPlayback) {
                         Label("Play synthesized narration", systemImage: "play.circle").tag("generated")
@@ -277,7 +325,9 @@ struct SettingsView: View {
                 } header: { Text("Narration").accessibilityAddTraits(.isHeader).accessibilityHeading(.h2) }
                 if studio.settings.ttsMode == "sarvam" { SarvamVoiceSettingsView(studio: studio) }
                 if studio.settings.ttsMode == "elevenlabs" { ElevenLabsVoiceSettingsView(studio:studio) }
-                if studio.settings.ttsMode == "gemini" {
+                if studio.settings.ttsMode == "vidi" {
+                    Section("Vidi Account voices") { CreditNarrationProviderSettings(studio: studio) }
+                } else if studio.settings.ttsMode == "gemini" {
                     GeminiVoiceBrowser(studio: studio)
                 }
                 if studio.settings.usesCloudNarration { SummaryVoiceSettingsView(settings: $studio.settings) }
@@ -353,7 +403,7 @@ struct SettingsView: View {
                     )
                     .foregroundStyle(finderExtensionEnabled ? .green : .orange)
                 }
-                if studio.settings.developerMode {
+                if studio.settings.developerModeEnabled {
                     LabeledContent("FFmpeg") {
                         HStack {
                             TextField("FFmpeg path", text: $studio.settings.ffmpegPath)
@@ -415,7 +465,7 @@ struct SettingsView: View {
         .smoothPresentation()
         .onChange(of: studio.settings.ffmpegPath) { _, _ in studio.engineCheckStatus = .unchecked }
         .onChange(of: studio.settings.ffprobePath) { _, _ in studio.engineCheckStatus = .unchecked }
-        .onChange(of: studio.settings.developerMode) { _, enabled in
+        .onChange(of: studio.settings.developerModeEnabled) { _, enabled in
             if !enabled, studio.settingsSection == "Developer prompts" {
                 studio.settingsSection = "Appearance"
             }
@@ -424,7 +474,7 @@ struct SettingsView: View {
             if !values.contains(where: { $0.id == selectedSettingsProjectID }) { selectedSettingsProjectID = values.first?.id ?? "" }
         }
         .onChange(of: studio.settingsSection) { _, updated in
-            if !sections.contains(updated) { studio.settingsSection = "Appearance" }
+            if !canOpenSection(updated) { studio.settingsSection = "Appearance" }
         }
         .onChange(of: ConnectivityService.shared.state(studio.settings.narrationService ?? .gemini)) { _, _ in
             ConnectivityService.shared.warnVoiceSelection(studio.settings.narrationService)
@@ -449,7 +499,7 @@ struct SettingsView: View {
             } else if !settingsProjects.contains(where: { $0.id == selectedSettingsProjectID }) {
                 selectedSettingsProjectID = settingsProjects.first?.id ?? ""
             }
-            if let section = SettingsSectionRequest.consume(), sections.contains(section) {
+            if let section = SettingsSectionRequest.consume(), canOpenSection(section) {
                 studio.settingsSection = section
             }
         }
@@ -461,7 +511,7 @@ struct SettingsView: View {
             } else if !settingsProjects.contains(where: { $0.id == selectedSettingsProjectID }) {
                 selectedSettingsProjectID = settingsProjects.first?.id ?? ""
             }
-            if let section = SettingsSectionRequest.consume(), sections.contains(section) {
+            if let section = SettingsSectionRequest.consume(), canOpenSection(section) {
                 studio.settingsSection = section
             }
         }
@@ -576,12 +626,27 @@ struct SettingsView: View {
             }
         } header: { Text("Search highlighting").accessibilityAddTraits(.isHeader).accessibilityHeading(.h2) }
         Section {
-            Toggle("Developer mode", isOn: $studio.settings.developerMode)
-                .accessibilityHint("Shows project configuration controls, Developer prompts, and advanced tool paths")
+            Toggle("Developer mode", isOn: developerMode)
+                .accessibilityIdentifier("settings-developer-mode")
+                .accessibilityHint(studio.settings.hasPersonalGeminiKey
+                    ? "Shows project configuration controls, Developer prompts, and advanced tool paths"
+                    : "Requires a personal Gemini API key")
+                .contextMenu {
+                    Toggle(isOn: developerMode) { Label("Developer mode", systemImage: "hammer") }
+                        .disabled(!studio.settings.hasPersonalGeminiKey)
+                }
+                .disabled(!studio.settings.hasPersonalGeminiKey)
         } header: {
             Text("Advanced").accessibilityAddTraits(.isHeader).accessibilityHeading(.h2)
         } footer: {
         }
+    }
+
+    private var developerMode: Binding<Bool> {
+        Binding(
+            get: { studio.settings.developerModeEnabled },
+            set: { studio.settings.developerMode = $0 && studio.settings.hasPersonalGeminiKey }
+        )
     }
 
     @ViewBuilder

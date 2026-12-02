@@ -6,7 +6,6 @@ struct ElevenLabsVoiceSettingsView: View {
     @State private var browser=ElevenLabsBrowser()
     @State private var key=""
     @State private var storageError: String?
-    @State private var deleteKey=false
     @State private var addVoice=false
     @State private var pendingVoice: ElevenLabsVoice?
     @State private var keyTask: Task<Void,Never>?
@@ -63,9 +62,9 @@ struct ElevenLabsVoiceSettingsView: View {
                 Image(systemName:browser.checking ? "clock" : browser.status=="verified" ? "checkmark.circle.fill" : browser.status=="invalid" ? "xmark.circle.fill" : "key")
                     .foregroundStyle(browser.status=="verified" ? Color.green : browser.status=="invalid" ? .red : .secondary)
                     .help(browser.keyMessage).accessibilityLabel(browser.keyMessage).accessibilityIdentifier("elevenlabs-key-status")
-                Button(role:.destructive) { deleteKey=true } label: { Image(systemName:"trash").foregroundStyle(.red) }
+                Button(role:.destructive) { requestKeyDeletion() } label: { Image(systemName:"trash").foregroundStyle(.red) }
                     .buttonStyle(.borderless).disabled(key.isEmpty).help("Delete ElevenLabs API key").accessibilityLabel("Delete ElevenLabs API key").accessibilityIdentifier("elevenlabs-key-delete-icon")
-                    .contextMenu { Button("Delete ElevenLabs API Key…",role:.destructive) { deleteKey=true }.disabled(key.isEmpty).accessibilityIdentifier("elevenlabs-key-delete") }
+                    .contextMenu { Button("Delete ElevenLabs API Key…",role:.destructive) { requestKeyDeletion() }.disabled(key.isEmpty).accessibilityIdentifier("elevenlabs-key-delete") }
             }
             HStack {
                 action(browser.checking ? "Checking API Key…" : "Check API Key","elevenlabs-key-check", icon: "checkmark.circle",enabled:!key.isEmpty && !browser.checking) { keyTask?.cancel();Task { await refresh() } }
@@ -74,6 +73,7 @@ struct ElevenLabsVoiceSettingsView: View {
             if let storageError { Text(storageError).foregroundStyle(.red) }
             if browser.status == "invalid" || browser.status == "unavailable" { Text(browser.keyMessage).foregroundStyle(.secondary) }
         } header: { Text("ElevenLabs Voices").accessibilityHeading(.h2) }
+        Group {
         if !key.isEmpty {
             Section {
                 if let plan=browser.plan {
@@ -81,7 +81,6 @@ struct ElevenLabsVoiceSettingsView: View {
                 } else { Text(browser.checking ? "Loading account plan…" : "Plan details unavailable") }
                 if !browser.planMessage.isEmpty { Text(browser.planMessage).foregroundStyle(.secondary) }
             } header: { Text("Account Plan").accessibilityHeading(.h2) }
-        }
         Section {
             SpeechChoice(title:"Sort models",id:"elevenlabs-model-sort",value:$browser.modelSort,options:[("name","Model name (A–Z)"),("descending","Model name (Z–A)")])
             SpeechChoice(title:"Model",id:"elevenlabs-model",value:Binding(get:{ preferences.model },set:selectModel),options:modelOptions)
@@ -116,6 +115,8 @@ struct ElevenLabsVoiceSettingsView: View {
                 var p=ElevenLabsSpeechSettings();p.model=preferences.model;p.voice=preferences.voice;p.voiceName=preferences.voiceName;p.language=preferences.language;p.controls=preferences.controls;studio.settings.elevenlabsSpeech=p
             }
         } header: { Text("Voice Controls").accessibilityHeading(.h2) }
+        }
+        }
         .task { key=studio.settings.elevenlabsApiKey;browser.changedKey(key);await refresh() }
         .task(id:query) {
             do { try await Task.sleep(for:.milliseconds(350));guard !Task.isCancelled,!key.isEmpty,!browser.models.isEmpty else { return };await browser.load(key:key,language:preferences.language) } catch { }
@@ -134,14 +135,16 @@ struct ElevenLabsVoiceSettingsView: View {
         }
         .onChange(of:studio.busy) { _,busy in if !busy,!key.isEmpty { Task { await refresh() } } }
         .onDisappear { keyTask?.cancel();browser.stop() }
-        .alert("Delete ElevenLabs API Key?",isPresented:$deleteKey) {
-            Button("Delete API Key",role:.destructive) { key="" };Button("Cancel",role:.cancel) { }
-        }
         .alert("Add Voice to ElevenLabs?",isPresented:$addVoice) {
             Button("Add & Select") { if let voice=pendingVoice { Task { if let added=await browser.add(voice,key:key) { selectVoice(added) } } } }
             Button("Cancel",role:.cancel) { pendingVoice=nil }
         } message: { Text(pendingVoice?.name ?? "") }
     }
+    private func requestKeyDeletion() {
+        guard !key.isEmpty, DeletionConfirmation.askToDeleteAPIKey(for: "ElevenLabs") else { return }
+        key = ""
+    }
+
     private var modelOptions: [(String,String)] {
         let rows=browser.models.sorted { browser.modelSort=="descending" ? $0.name.localizedStandardCompare($1.name) == .orderedDescending : $0.name.localizedStandardCompare($1.name) == .orderedAscending }
         var result=rows.map { ($0.id,$0.name) }

@@ -73,9 +73,17 @@ struct SarvamCatalog: Decodable {
 }
 
 extension StudioSettings {
-    var usesCloudNarration: Bool { ["gemini", "sarvam", "elevenlabs"].contains(ttsMode) }
+    var isGeminiNarration: Bool { currentNarrationEngine == "gemini" }
+    var usesCloudNarration: Bool { ["vidi", "gemini", "sarvam", "elevenlabs"].contains(ttsMode) }
     var elevenlabsApiKey: String { KeychainStore.elevenlabs.read() ?? "" }
-    var narrationService: OnlineService? { if ttsMode == "elevenlabs" { return .elevenlabs }; return ttsMode == "sarvam" ? .sarvam : ttsMode == "gemini" ? .gemini : nil }
+    var narrationService: OnlineService? {
+        switch currentNarrationEngine {
+        case "elevenlabs": .elevenlabs
+        case "sarvam": .sarvam
+        case "gemini": .gemini
+        default: nil
+        }
+    }
     var sarvamApiKey: String { get { KeychainStore.sarvam.read() ?? "" } set { _ = KeychainStore.sarvam.write(newValue) } }
     var hasSarvamApiKey: Bool { !sarvamApiKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
     var initialSummarySpeech: LocalSummarySpeech {

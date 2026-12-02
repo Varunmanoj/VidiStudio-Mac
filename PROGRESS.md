@@ -1,3 +1,85 @@
+## 2026-12-02 — Vidi Account appears first in Settings, 1.0.491 (491)
+
+Vidi Account appears first in the AI and Narration pickers and their context menus. It is the default for new settings. Existing provider selections carry forward.
+
+The signed app and its Share, Safari and Finder extensions at 1.0.491 build 491 replaced the previous installation with the same LLVWNNUV26 signature. PlugInKit verified registration, and Spotlight and LaunchServices each listed one installed app. Native accessibility inspection verified Vidi Account was first in both dropdowns and the existing Sarvam selection remained selected. Menu and layout gates and 115 paired and billing tests passed. The companion Help update is live at website commit 8ad61e8.
+
+## 2026-12-02 — Vidi Account providers and plan-specific models, 1.0.490 (490)
+
+Vidi Account is the default AI and narration provider for new profiles. Existing selections carry forward. Credit-funded AI Settings shows separate Local video and YouTube video model pickers. Separate Google Cloud sign-in unlocks the bucket and Cloud Storage model settings. Narration exposes the providers, models and voices available on the current plan. Personal providers continue to use their own credentials. The missing-key warning offers Sign in or Open Billing when applicable.
+
+The signed 1.0.490 build 490 replaced the installed app with matching Share, Safari and Finder extensions under development team LLVWNNUV26. PlugInKit verified the installed extensions. Spotlight and LaunchServices each returned a single app at /Applications/VidiStudio.app. The packaged engine doctor and seven focused packaged tests passed. All 115 funding and paired menu and layout tests passed. Native accessibility inspection confirmed the top-up speech picker offers Gemini 3.5 Transcribe and Gemini 4 Hydrogen, the video picker offers Hydrogen, and both exclude monthly-only Argon. The original AI setting was restored. The installed account retained 300 available credits. Compact and light appearance model picker checks were not repeated on this build.
+
+Companion Help and pricing are live at website commit dbb1b67. The independent production fixtures passed timed Gemini speech transcription and local and public YouTube video transcription on both plans, monthly-only Gemini, Sarvam and ElevenLabs jobs, and a monthly entitlement expiry check.
+
+## 2026-12-02 — Credit-funded Gemini and clearer funding labels, 1.0.485 (485)
+
+Account and billing and the inspector distinguish Vidi credits, personal credentials, and free on-device voices. An empty confirmed balance shows No available credits. The editor omits the personal-key warning and direct-provider upload status when a supported local project can use managed analysis. Settings and editor action readiness continue to follow funding and the project source.
+
+The signed Mac app and Share, Safari and Finder extensions were installed at 1.0.485 build 485 with team LLVWNNUV26, verified registration and one installed app. Installed Settings showed 300 available, Gemini funded by Vidi credits, and free on-device narration. A native fixture checked funded, personal, unavailable, empty, stale, and monthly states and rendered compact and ordinary widths in Light and Dark. The 111 focused billing, menu and layout tests passed with the packaged engine. That engine requested a Gemini transcript quote for a synthetic five-second local clip without a personal key. The unapproved quote left the real test balance at 300.
+
+## 2026-12-02 — Available credit balance, 1.0.484 (484)
+
+Account and billing in Settings and the editor inspector show one Available credits amount. A stale balance keeps its amount and refresh status. The signed 1.0.484 app and Share, Safari and Finder extensions replaced the previous installation with the same development team and verified PlugInKit registration. Spotlight and LaunchServices each show the single installed path. Native inspection on the signed-in account showed 300 in both Settings and the editor inspector. A native fixture passed signed-out, stale, and compact and ordinary width checks in dark and light. The 111 focused billing, menu and layout tests passed with the installed engine.
+
+Before the update, one simulated ₹299 Razorpay pack added exactly 300 credits to the same signed-in wallet on the website and both desktop apps. The open Mac inspector showed the new amount without pressing Refresh.
+
+## 2026-12-02 — Readable billing inspector, 1.0.483 (483)
+
+The editor inspector shows Billing and usage only while signed in. Its first scrollable card gives Available credits and Reserved credits separate rows and right-aligns their values. AI analysis and Narration wrap the selected providers' funding and credential information below. Stale balances keep their labeled amounts and a last-refreshed date. Signed-out editors omit the whole group.
+
+The signed Mac 1.0.483 build 483 replaced the installed app. PlugInKit verified the Share, Safari and Finder extensions on team LLVWNNUV26. Spotlight and LaunchServices returned only /Applications/VidiStudio.app. The production SwiftUI card rendered against isolated wallet data in light and dark at 250 and 340 points. Native sizing and screenshots confirmed aligned values, wrapped provider names, a stale status, and no card before sign-in or after sign-out. The installed app launched. An already-open process from the earlier build was left running because a Google connection dialog was active. The project editor inspector was not inspected using a production account. Menu, icon and desktop UI checks passed and the 117-test regression run used the packaged engine.
+
+## 2026-12-02 — Automatic desktop sign-in, 1.0.482 (482)
+
+Desktop-initiated sign-in automatically completes after browser authentication. AppKit restores and raises the open Settings window. The browser result uses the VidiStudio icon and selected light or dark appearance and confirms sign-in after the app saves its credential. A failed callback shows recovery instructions. The dashboard offers a keyboard-accessible Continue to Vidi Studio retry where applicable.
+
+The signed Mac app and three extensions report 1.0.482 (482), team LLVWNNUV26. PlugInKit, Spotlight and LaunchServices verified the current extensions and single app path at /Applications/VidiStudio.app. Menu, icon and UI parity checks passed. The 116-test Mac run used the installed engine. A native AppKit fixture verified restoring and raising a Settings window and ignoring a closed window. Chrome and WebKit completed the browser-to-engine flow against local Firebase emulators with an isolated vault. Scripted callback tests verified rejection and the branded failure result. The locked Mac screen prevented the installed Settings accessibility inspection. A production-account sign-in was not exercised.
+
+## 2026-12-02 — Hide usage while signed out, 1.0.481 (481)
+
+Account and billing hides the entire Credits and usage section while signed out. Manage account shows Sign in. The signed 1.0.481 Mac app replaced 1.0.480, opened Account and billing, and exposed no usage heading, provider notices or signed-in controls in its accessibility tree. A production-view fixture confirmed the usage section was present while signed in and disappeared on sign-out in Light and Dark. The Share, Safari and Finder extensions report 1.0.481 (481), signed by LLVWNNUV26, with registered extensions and a single installed app verified. Desktop menu/icon/layout checks and 109 tests passed.
+
+## 2026-12-02 — Signed-out account control visibility, 1.0.480 (480)
+
+Account and billing shows Sign in as its only action while signed out. Refresh and Open account dashboard appear after sign-in, with their existing context-menu paths. The signed 1.0.480 app replaced 1.0.479 and launched. The app and all three registered Share, Safari and Finder extensions report 1.0.480 (480), signed by LLVWNNUV26. Spotlight and LaunchServices each show only the installed app. Accessibility inspection verified the signed-out Settings screen. The production form tested the two signed-in balance actions and their removal after fixture sign-out in Light and Dark. Menu/icon/layout checks and 109 tests passed.
+
+## 2026-12-02 — Red account sign-out, 1.0.479 (479)
+
+The signed-in Sign out control uses a red prominent button with its existing icon and accessible name. The signed 1.0.479 app replaced 1.0.478. Spotlight and LaunchServices show one installed copy, and PlugInKit verifies the Share, Safari and Finder extensions at version 1.0.479 (479), signed by LLVWNNUV26. Installed accessibility inspection opened Account and billing while signed out. The signed-in production form exposed Sign out in Light and Dark with a synthetic profile. Menu/icon/layout checks and 109 tests passed. Screen capture exposed only the title bar, so native color pixels were not inspected.
+
+## 2026-12-02 — Account details and personal-key Developer mode, 1.0.478 (478)
+
+Account and billing is a separate bottom-left destination in Settings. The signed-in Profile shows name, email, and phone. Credits and usage shows available and reserved credits. Manage account shows Sign out and Request account deletion while signed in. Developer mode in Appearance and its context-menu toggle require a personal Gemini Developer API or Vertex AI Express key. Removing the last key turns Developer mode off. Legacy Gemini key migration completes before checking the Developer mode preference.
+
+The signed 1.0.478 app replaced 1.0.477. The app and Share, Safari and Finder extensions report version 1.0.478, build 478, signed by team LLVWNNUV26. Installed accessibility checks located the bottom account button below About, opened it, and verified the signed-out controls. The installed Developer mode switch was exposed as disabled without a key. The production account form showed fixture contact details, zero balance, Sign out and Request account deletion at 400 and 820 points in light and dark. The Developer mode fixture verified both eligible keys and removal. The paired desktop suites passed 109 tests. Native tests used fixture data for signed-in account details.
+
+## 2026-12-02 — Account profile, 1.0.476 (476)
+
+Account and billing displays the signed-in account’s saved name above its balance. The existing Open account dashboard action opens the editable profile. Name updates follow the wallet listener. Clearing a name or signing out removes the row.
+
+The signed 1.0.476 app replaced the previous installation and launched. The Share, Safari and Finder extensions all report 1.0.476 (476) on team LLVWNNUV26, with installed PlugInKit registrations verified. Spotlight and LaunchServices each found only /Applications/VidiStudio.app. Menu/icon/layout checks and 108 paired regression tests passed. The packaged engine doctor ran. The compiled billing-model fixture verified a Unicode name and clearing it at sign-out. Installed accessibility inspection verified the signed-out Settings section, balance, funding rows, Sign in, Refresh and Open account dashboard. A native SwiftUI fixture rendered the production AccountBillingSettings with a signed-in Unicode name. Accessibility checks located the name and dashboard action at widths 400 and 820 points in both light and dark. The installed app inspection used its signed-out state. This is a local desktop install.
+
+## 2026-12-02 — Wallet-driven generation availability, 1.0.475
+
+Managed analysis and cloud narration require positive available credits, a signed-in account and eligibility for the selected provider and model. Reserved credits do not fund new work. Personal credentials and on-device voices retain their separate funding paths. Active desktop editors and the website listen for changes to the authenticated wallet. Buttons, menus and shortcuts use the same readiness checks. The account endpoint also rejects new managed quotes at zero while allowing retrieval of an already-approved job.
+
+Signed and installed Mac 1.0.475 (build 475). Safari, Share and Finder extensions verified at 475 with the existing team and registration. Spotlight found only /Applications/VidiStudio.app. Menu, icon and layout checks and 108 tests passed. A compiled production billing model passed zero/reserved, pack, monthly, negative balance, personal-key and device-voice cases. A funded native editor was not exercised end to end.
+
+## 2026-12-02 — Confirm personal API key deletion, 1.0.474 build 474
+
+All three Mac Settings trash buttons and their corresponding deletion menu actions use the same native warning as other destructive desktop operations. In the installed signed app an isolated settings profile entered disposable Gemini, Sarvam and ElevenLabs credentials. For every provider, clicking the trash button opened the named warning, Cancel kept the credential and Delete API Key removed it. A separate native AppKit harness also verified both responses for every provider. No personal keys were used. Paired layout and menu checks, the Mac regression run (128 tests), and three registered matching extensions passed. Spotlight found one installed application. The Windows ARM64 1.0.474.0 counterpart installed and responded.
+
+The managed ElevenLabs worker authenticated against its provider, used the standard Daniel voice and completed a 23-character monthly-pilot quote. One 0.230-credit ledger debit matched the downloaded 44.1 kHz MP3. The separate Sarvam test used 0.115 credits. Both temporary wallets, identities and audio were removed. Test checkout awaits the merchant's Razorpay credentials; managed analysis remains gated pending a live cost benchmark.
+
+## 2026-12-02 — Shared account and billing pilot, 1.0.473 (473)
+
+Installed the signed Apple Silicon app through `script/build_and_run.sh --verify`. The account, wallet and funding inspector share the same Firebase wallet as Windows and the published website. Personal keys retain precedence. The account's managed Sarvam and monthly ElevenLabs routes require an explicit browser quote.
+
+`verify_extensions.py --registered` verified the app, Safari, Share and Finder at 1.0.473 build 473, signed by team LLVWNNUV26. Spotlight found one installed bundle at /Applications/VidiStudio.app. Native accessibility inspection of Settings found the account section, sign-in, refresh, dashboard navigation and signed-out status. The packaged engine returned signed out. The combined menu/layout and funding/narration tests passed (147). Menu and layout checks used both repositories.
+
+Production sign-in handoff and token refresh passed using an isolated identity. Browser account signup and verification passed in emulators. A live production website wallet displayed 300 temporary credits and cleared on sign-out. Live Sarvam settled 0.115 credits once for 23 characters and returned 1.2 seconds of privately retrievable WAV audio. The test account, balance and artifacts were removed. Live ElevenLabs, paid Razorpay orders, AI model benchmarks and audible screen-reader checkout are open. No public desktop release or checkout activation occurred.
+
 ## 2026-11-21 — File and browser opening (1.0.361, build 361)
 
 The Finder context command and Safari extension open their project in a separate editor and leave All Projects available. File imports use the shared native progress panel and accessibility announcement. Closing the editor brings All Projects forward.

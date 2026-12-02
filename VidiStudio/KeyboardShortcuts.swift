@@ -148,7 +148,8 @@ final class EditorShortcutActions {
     var hasApiKey = false
     var apiKeyVerified: Bool? = nil
     var aiProcessingBlocked = false
-    var hasValidApiKey: Bool { hasApiKey && apiKeyVerified != false && !aiProcessingBlocked && ConnectivityService.shared.available(.gemini) }
+    var managedAnalysisReady = false
+    var hasValidApiKey: Bool { (managedAnalysisReady || hasApiKey && apiKeyVerified != false && !aiProcessingBlocked) && ConnectivityService.shared.available(.gemini) }
     var vertexEnabled = false
     var youtubeProject = false
     @ObservationIgnored var youtubeHandler: ((String) -> Void)?
@@ -1208,7 +1209,7 @@ struct StudioCommands: Commands {
                         .disabled(editor?.canRun("import-assets") != true)
                 }
             }
-            if studio.settings.developerMode {
+            if studio.settings.developerModeEnabled {
                 Button("Open Project Configuration", systemImage: "doc.text") { browser?.run("open-configuration") }
                     .disabled(browser?.canRun("open-configuration") != true)
             }

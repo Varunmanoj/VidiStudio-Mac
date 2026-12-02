@@ -92,7 +92,6 @@ struct SarvamVoiceSettingsView: View {
     @State private var sample = SarvamDemoPlayer()
     @State private var key = ""
     @State private var storageError: String?
-    @State private var deletingKey = false
     @State private var keyCheckTask: Task<Void, Never>?
     @FocusState private var keyFocused: Bool
     @Environment(\.openURL) private var openURL
@@ -144,6 +143,22 @@ struct SarvamVoiceSettingsView: View {
         }
     }
     private func playSample() { guard !sample.active, !sample.preparing, !VoiceSampleSession.shared.busy, studio.settings.hasSarvamApiKey, let voice = sampleVoice else { return }; sample.play(voice, language: selected.language, key: studio.settings.sarvamApiKey) }
+    private func requestKeyDeletion() {
+        guard !key.isEmpty, !studio.sarvamKeyChecking,
+              DeletionConfirmation.askToDeleteAPIKey(for: "Sarvam") else { return }
+        guard KeychainStore.sarvam.write("") else {
+            storageError = "Could not delete the Sarvam API key from Keychain."
+            return
+        }
+        keyCheckTask?.cancel()
+        sample.stop()
+        studio.sarvamKeyMessage = ""
+        key = ""
+        studio.settings.sarvamKeyStatus = "unverified"
+        studio.settings.sarvamCredentialRevision += 1
+        storageError = nil
+    }
+
     private func openKeys() { openURL(URL(string: "https://indus.sarvam.ai/key-management")!) }
     var body: some View {
         Section {
@@ -158,18 +173,18 @@ struct SarvamVoiceSettingsView: View {
                 }
                 .contextMenu {
                     Button("Edit Sarvam API Key") { keyFocused = true }.accessibilityIdentifier("sarvam-key-edit")
-                    Button("Delete Sarvam API Key…", role: .destructive) { deletingKey = true }.disabled(key.isEmpty).accessibilityIdentifier("sarvam-key-delete")
+                    Button("Delete Sarvam API Key…", role: .destructive) { requestKeyDeletion() }.disabled(key.isEmpty || studio.sarvamKeyChecking).accessibilityIdentifier("sarvam-key-delete")
                     Button("Open Sarvam API Keys") { openKeys() }.accessibilityIdentifier("sarvam-key-dashboard")
                 }
                 Image(systemName: studio.sarvamKeyChecking ? "clock" : studio.settings.sarvamKeyStatus == "verified" ? "checkmark.circle.fill" : studio.settings.sarvamKeyStatus == "invalid" ? "xmark.circle.fill" : studio.settings.sarvamKeyStatus == "unavailable" ? "exclamationmark.triangle.fill" : "key")
                     .foregroundStyle(studio.settings.sarvamKeyStatus == "verified" && !studio.sarvamKeyChecking ? Color.green : studio.settings.sarvamKeyStatus == "invalid" ? Color.red : Color.secondary)
                     .help(keyStatusLabel).accessibilityLabel(keyStatusLabel)
                     .accessibilityIdentifier("sarvam-key-status")
-                Button(role: .destructive) { deletingKey = true } label: { Image(systemName: "trash").foregroundStyle(.red) }
+                Button(role: .destructive) { requestKeyDeletion() } label: { Image(systemName: "trash").foregroundStyle(.red) }
                     .buttonStyle(.borderless).disabled(key.isEmpty || studio.sarvamKeyChecking)
                     .help("Delete Sarvam API key").accessibilityLabel("Delete Sarvam API key")
                     .accessibilityIdentifier("sarvam-key-delete-icon")
-                    .contextMenu { Button("Delete Sarvam API Key…", role: .destructive) { deletingKey = true }.disabled(key.isEmpty || studio.sarvamKeyChecking).accessibilityIdentifier("sarvam-key-delete") }
+                    .contextMenu { Button("Delete Sarvam API Key…", role: .destructive) { requestKeyDeletion() }.disabled(key.isEmpty || studio.sarvamKeyChecking).accessibilityIdentifier("sarvam-key-delete") }
             }
             HStack {
                 Button(studio.sarvamKeyChecking ? "Checking API Key…" : "Check API Key", systemImage: "checkmark.shield") { keyCheckTask?.cancel(); studio.checkSarvamApiKey() }
@@ -179,6 +194,7 @@ struct SarvamVoiceSettingsView: View {
                     .contextMenu { Button("Open Sarvam API Keys") { openKeys() }.accessibilityIdentifier("sarvam-key-dashboard") }
             }
             if let storageError { Text(storageError).foregroundStyle(.red) }
+            if studio.settings.hasSarvamApiKey {
             SpeechChoice(title: "Model", id: "sarvam-model", value: $studio.settings.sarvamSpeech.model,
                          options: modelOptions)
             Button(studio.sarvamModelsRefreshing ? "Refreshing Models…" : "Refresh Models", systemImage: "arrow.clockwise") { studio.refreshSarvamModels() }
@@ -217,6 +233,7 @@ struct SarvamVoiceSettingsView: View {
                 if sample.preparing { ProgressView().controlSize(.small).accessibilityLabel("Preparing Sarvam sample") }
             }
             if let error = sample.error { Text(error).foregroundStyle(.red) }
+            }
         } header: { Text("Sarvam Voices").accessibilityHeading(.h2) }
         .onAppear { key = studio.settings.sarvamApiKey; studio.refreshSarvamModels(); if studio.settings.sarvamKeyStatus != "verified" { scheduleKeyCheck() } }
         .onDisappear { keyCheckTask?.cancel(); sample.stop() }
@@ -227,13 +244,7 @@ struct SarvamVoiceSettingsView: View {
         .onChange(of: selected.language) { _, _ in
             if !voices.contains(where: { $0.id == selected.voice }), let first = voices.first { preference(\.voice).wrappedValue = first.id }
         }
-        .alert("Delete Sarvam API Key?", isPresented: $deletingKey) {
-            Button("Delete API Key", role: .destructive) {
-                if KeychainStore.sarvam.write("") { sample.stop(); keyCheckTask?.cancel(); studio.sarvamKeyMessage = ""; key = ""; sample.stop(); studio.settings.sarvamKeyStatus = "unverified"; studio.settings.sarvamCredentialRevision += 1; storageError = nil }
-                else { storageError = "Could not delete the Sarvam API key from Keychain." }
-            }
-            Button("Cancel", role: .cancel) {}
-        }
+
     }
 }
 
