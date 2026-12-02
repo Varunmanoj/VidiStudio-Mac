@@ -100,8 +100,20 @@ struct UserFacingIssue: Equatable {
         UserFacingIssue(title: "YouTube Sign-In Required", message: YouTubeVideo.privateRefreshSignInMessage)
     }
 
+    static func managedVideoUpload(_ detail: String?) -> UserFacingIssue? {
+        switch detail {
+        case "There isn’t enough space in Vidi Studio’s shared 20 GB Gemini file storage. This video wasn’t uploaded. Try again after space frees up.":
+            return UserFacingIssue(title: "Vidi Account Video Storage Limit", message: detail ?? "")
+        case "Gemini temporarily declined the video upload. Try again later.":
+            return UserFacingIssue(title: "Video Upload Temporarily Unavailable", message: detail ?? "")
+        default:
+            return nil
+        }
+    }
+
     static func forEngine(command: String, technicalDetails: String?, connection: AIConnection? = nil,
                           failureKind: String? = nil) -> UserFacingIssue {
+        if let issue = managedVideoUpload(technicalDetails) { return issue }
         if command == "update-youtube-metadata", technicalDetails == YouTubeVideo.privateVideoMessage {
             return .privateYouTubeRefreshSignIn
         }

@@ -353,6 +353,7 @@ struct AIServiceIssue: Equatable, Identifiable {
     var detail: String?
 
     static func detect(_ rawDetail: String, connection: AIConnection = .developer, failureKind: String? = nil) -> AIServiceIssue? {
+        if UserFacingIssue.managedVideoUpload(rawDetail) != nil { return nil }
         if failureKind == "private-youtube-video" || failureKind == "youtube-video-access"
             || rawDetail == YouTubeVideo.privateAnalysisMessage { return nil }
         if let disabled = UserFacingIssue.disabledVertexAPI(rawDetail) {
@@ -2010,7 +2011,7 @@ final class StudioModel {
         guard let project, !project.requiresLocalYouTubePlayback, project.cloudVideo == nil else { return nil }
         return BillingAccount.shared.managedModel(settings)
     }
-    private func usesSeparateGoogleCloud(for project: StudioProject?) -> Bool {
+    func usesSeparateGoogleCloud(for project: StudioProject?) -> Bool {
         settings.aiProvider == "vidi" && settings.vertexConnected && project?.cloudVideo != nil
     }
     var hasValidApiKey: Bool { canUseAI(for: selected) }
@@ -3125,6 +3126,12 @@ final class StudioModel {
         persistSettings(reloadProjects: false)
     }
     func geminiModels(for stage: String) -> [GeminiModelOption] {
+        if stage == "transcript" {
+            let options = geminiModelsLoaded ? availableGeminiModels :
+                (settings.models[stage].map { [GeminiModelOption(name: $0)] } ?? [])
+            return options.filter { $0.name.localizedCaseInsensitiveContains("transcribe") &&
+                !$0.name.localizedCaseInsensitiveContains("live") }
+        }
         guard geminiModelsLoaded else {
             return settings.models[stage].map { [GeminiModelOption(name: $0)] } ?? []
         }
@@ -3134,10 +3141,6 @@ final class StudioModel {
         }
         if stage == "tts_audio" {
             return availableGeminiModels.filter { $0.name.localizedCaseInsensitiveContains("tts") }
-        }
-        if stage == "transcript" {
-            let transcription = availableGeminiModels.filter { $0.name.localizedCaseInsensitiveContains("transcribe") }
-            return transcription.isEmpty ? general : transcription
         }
         return general
     }

@@ -24,6 +24,7 @@ final class BillingAccount {
     private(set) var sarvamAvailable = false
     private(set) var elevenLabsAvailable = false
     private var monthlyPlan = false
+    private var accountVoiceProviders = ""
     private var models: [String:String] = [:]
     private var catalog: Catalog?
     private(set) var busy = false
@@ -96,6 +97,10 @@ final class BillingAccount {
                 models = funded ? catalogue.compactMapValues { $0 as? String }.filter { enabled[$0.key] == true } : [:]
                 sarvamAvailable = funded && enabled["narration"] == true
                 monthlyPlan = signedIn && account["plan"] as? String == "Monthly"
+                let accountVoiceFlags = [enabled["geminiNarration"] == true, enabled["narration"] == true,
+                                         monthlyPlan && enabled["elevenlabs"] == true]
+                accountVoiceProviders = zip(Self.voiceProviders, accountVoiceFlags)
+                    .compactMap { provider, enabled in enabled ? provider.1 : nil }.joined(separator: ", ")
                 elevenLabsAvailable = funded && enabled["elevenlabs"] == true && monthlyPlan
                 guard signedIn else {
                     summary = "Signed out · Personal providers and device voices available"
@@ -105,13 +110,10 @@ final class BillingAccount {
                 guard let available = account["available"] as? Int else { throw CocoaError(.fileReadCorruptFile) }
                 let refreshed = Date(timeIntervalSince1970: (account["refreshed"] as? Double ?? 0) / 1000)
                 summary = Self.credits(available)
-                if let previous = creditBalance, previous.available != available {
-                    NSAccessibility.post(element: NSApp as Any, notification: .announcementRequested, userInfo: [.announcement: "Available credits: " + summary, .priority: NSAccessibilityPriorityLevel.medium.rawValue])
-                }
                 creditBalance = (available, refreshed)
                 balanceIsStale = false
                 details = ([account["plan"] as? String ?? ""] + (account["history"] as? [[String:Any]] ?? []).prefix(10).map {
-                    "\($0["model"] as? String ?? $0["type"] as? String ?? "") · \(Self.credits($0["amount"] as? Int ?? 0)) credits"
+                    "\($0["type"] as? String ?? "") · \(Self.credits($0["amount"] as? Int ?? 0)) credits"
                 }).joined(separator:"\n")
             }
         } catch {
@@ -149,6 +151,17 @@ final class BillingAccount {
     var eligibleVoiceProviders: [(String, String)] {
         Self.voiceProviders.filter { narrationChoices($0.0) != nil }
     }
+    func providerNames(_ settings: StudioSettings) -> (analysis: String, narration: String) {
+        let analysis = settings.aiProvider == "vertex" ? "Vertex AI" : "Gemini"
+        let narration = switch settings.ttsMode {
+        case "vidi": accountVoiceProviders.isEmpty ? "Unavailable" : accountVoiceProviders
+        case "gemini": "Gemini"
+        case "sarvam": "Sarvam"
+        case "elevenlabs": "ElevenLabs"
+        default: "On device"
+        }
+        return (analysis, narration)
+    }
     var showsElevenLabsPlanRequirement: Bool {
         signedIn && !balanceIsStale && (creditBalance?.available ?? 0) > 0 && !monthlyPlan
     }
@@ -168,7 +181,7 @@ final class BillingAccount {
             "voice": voice.flatMap { voices[$0] == nil ? nil : $0 } ?? firstVoice
         ]
     }
-    func funding(_ settings: StudioSettings) -> (String,String) {
+    func funding(_ settings: StudioSettings, googleCloudAnalysis: Bool = false) -> (String,String) {
         let ai = settings.aiProvider == "vertex" ? (settings.vertexAuth == "express" ? "Vertex express" : "Vertex " + settings.vertexProject) : "Gemini"
         let unavailable: String
         if balanceIsStale || creditBalance == nil {
@@ -179,26 +192,31 @@ final class BillingAccount {
             unavailable = "Vidi credits unavailable for this provider"
         }
         let analysis: String
-        if settings.aiProvider != "vidi", settings.hasApiKey {
+        if googleCloudAnalysis {
+            analysis = "Vertex AI · Your Google Cloud project"
+        } else if settings.aiProvider == "vidi", !signedIn {
+            analysis = "Vidi Account"
+        } else if settings.aiProvider != "vidi", settings.hasApiKey {
             analysis = ai + (settings.aiProvider == "vertex" && settings.vertexAuth != "express" ? " · Your Google Cloud project" : " · Your API key")
         } else if let model = managedModel(settings) {
             analysis = "Gemini · Vidi credits · " + model
         } else {
-            analysis = ai + " · " + (settings.aiProvider == "vidi" ? unavailable : "Personal credentials required")
+            analysis = settings.aiProvider == "vidi" ? ai + " · " + unavailable
+                : signedIn ? ai + " · Personal credentials required" : ai
         }
         let voice: String
         switch settings.ttsMode {
         case "sarvam":
-            voice = "Sarvam · " + (settings.hasSarvamApiKey ? "Your API key" : "Personal credentials required")
+            voice = "Sarvam" + (settings.hasSarvamApiKey ? " · Your API key" : signedIn ? " · Personal credentials required" : "")
         case "elevenlabs":
-            voice = "ElevenLabs · " + (!settings.elevenlabsApiKey.isEmpty ? "Your API key" : "Personal credentials required")
+            voice = "ElevenLabs" + (!settings.elevenlabsApiKey.isEmpty ? " · Your API key" : signedIn ? " · Personal credentials required" : "")
         case "gemini":
-            voice = "Gemini voices · " + (settings.hasApiKey ? "Personal connection" : "Personal credentials required")
+            voice = "Gemini voices" + (settings.hasApiKey ? " · Personal connection" : signedIn ? " · Personal credentials required" : "")
         case "vidi":
             let engine = settings.managedNarrationEngine
             let name = Self.voiceProviders.first(where: { $0.0 == engine })?.1 ?? "Gemini"
             let status = narrationChoices(engine) != nil ? "Vidi credits" : engine == "elevenlabs" && showsElevenLabsPlanRequirement ? "Monthly plan required" : unavailable
-            voice = name + " · " + status
+            voice = signedIn ? name + " · " + status : "Vidi Account"
         default:
             voice = "On device · Free"
         }
@@ -317,31 +335,45 @@ struct AIAccountAccessNotice: View {
 }
 
 struct InspectorBillingUsage: View {
+    @Environment(\.appearsActive) private var appearsActive
     let account: BillingAccount
     let settings: StudioSettings
+    var googleCloudAnalysis = false
 
     var body: some View {
-        if account.signedIn {
+        let managedAnalysis = settings.aiProvider == "vidi" && !googleCloudAnalysis
+        let managedNarration = settings.ttsMode == "vidi"
+        let showCredits = account.signedIn && (managedAnalysis || managedNarration)
+        let title = showCredits ? "Billing and usage" : "AI and narration"
+        if showCredits || !managedAnalysis || !managedNarration {
             GroupBox {
                 VStack(alignment: .leading, spacing: 8) {
-                    Text("Billing and usage")
+                    Text(title)
                         .font(.caption.weight(.semibold))
                         .accessibilityAddTraits(.isHeader)
                         .accessibilityHeading(.h2)
-                    if let balance = account.creditBalance {
-                        creditRow("Available credits", amount: balance.available)
-                        if account.balanceIsStale {
-                            Text("Last refreshed · " + balance.refreshed.formatted())
-                                .foregroundStyle(.secondary)
+                    if showCredits {
+                        if let balance = account.creditBalance {
+                            creditRow("Available credits", amount: balance.available)
+                                .onChange(of: balance.available) { _, available in
+                                    guard appearsActive, NSApp.isActive else { return }
+                                    NSAccessibility.post(element: NSApp as Any, notification: .announcementRequested,
+                                        userInfo: [.announcement: "Available credits: " + BillingAccount.credits(available),
+                                                   .priority: NSAccessibilityPriorityLevel.medium.rawValue])
+                                }
+                            if account.balanceIsStale {
+                                Text("Last refreshed · " + balance.refreshed.formatted())
+                                    .foregroundStyle(.secondary)
+                            }
+                        } else {
+                            Text(account.summary).foregroundStyle(.secondary)
                         }
-                    } else {
-                        Text(account.summary).foregroundStyle(.secondary)
+                        Divider()
                     }
-                    let funding = account.funding(settings)
-                    Divider()
+                    let funding = account.funding(settings, googleCloudAnalysis: googleCloudAnalysis)
                     fundingRow("AI analysis", value: funding.0)
                     fundingRow("Narration", value: funding.1)
-                    if !account.activity.isEmpty {
+                    if showCredits, !account.activity.isEmpty {
                         Text(account.activity).foregroundStyle(.secondary)
                     }
                 }
@@ -349,7 +381,7 @@ struct InspectorBillingUsage: View {
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .accessibilityGroup("Billing and usage")
+            .accessibilityGroup(title)
             .accessibilityIdentifier("inspector-billing-usage")
         }
     }
@@ -390,9 +422,9 @@ struct AccountBillingSettings: View {
                 }.textSelection(.enabled)
                 Section("Credits and usage") {
                     LabeledContent("Available credits", value: account.summary)
-                    let funding = account.funding(settings)
-                    LabeledContent("AI analysis", value: funding.0)
-                    LabeledContent("Narration", value: funding.1)
+                    let providers = account.providerNames(settings)
+                    LabeledContent("AI analysis", value: providers.analysis)
+                    LabeledContent("Narration", value: providers.narration)
                     ViewThatFits(in: .horizontal) {
                         HStack { balanceActions }
                         VStack(alignment: .leading) { balanceActions }

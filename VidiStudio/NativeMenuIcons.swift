@@ -109,6 +109,7 @@ enum NativeMenuIcons {
         "Cloud Storage": "cloud",
         "Cloud Storage Videos": "cloud",
         "New Cloud Project…": "cloud",
+        "Browse Gemini Files…": "doc.on.doc",
         "Open Cloud Videos…": "icloud.and.arrow.down",
         "New YouTube Project…": "play.rectangle",
         "Video Player": "play.rectangle",

@@ -431,6 +431,7 @@ struct GeminiAPISettingsView: View {
             }
         }
 
+        GeminiFilesSettingsSection(studio: studio)
         if hasApiKey {
             Section {
                 HStack {
@@ -523,7 +524,7 @@ struct GeminiAPISettingsView: View {
         let speech = row.stage == "tts_audio"
         let analysis = account.managedAnalysisOptions(studio.settings)
         let models = speech ? account.narrationChoices("gemini")?.models ?? [] :
-            row.stage == "transcript" ? account.speechTranscriptionModels + analysis : analysis
+            row.stage == "transcript" ? account.speechTranscriptionModels : analysis
         let key = speech ? (row.id == "tts_audio" ? "narration.gemini.model" : "narration.gemini.model.youtube") : "analysis.gemini." + row.id
         return CreditSettingsChoice(studio: studio, title: row.label, key: key, options: models.map { ($0, modelDisplayName($0)) })
     }

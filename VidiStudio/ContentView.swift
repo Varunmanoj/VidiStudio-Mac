@@ -1836,7 +1836,8 @@ struct ProcessingInspector: View {
         VStack(spacing: 0) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 12) {
-                    InspectorBillingUsage(account: BillingAccount.shared, settings: studio.settings)
+                    InspectorBillingUsage(account: BillingAccount.shared, settings: studio.settings,
+                                          googleCloudAnalysis: studio.usesSeparateGoogleCloud(for: studio.selected))
             if let project = studio.selected {
                 HStack(alignment: .top, spacing: 8) {
                     VStack(alignment: .leading, spacing: 10) {

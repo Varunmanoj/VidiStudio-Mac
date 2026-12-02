@@ -140,6 +140,11 @@ struct VidiStudioApp: App {
             YouTubeBrowserView(studio: studio)
                 .background(MainWindowLifetime().frame(width: 0, height: 0))
         }
+        Window("Gemini Files", id: "gemini-files-browser") {
+            GeminiFilesBrowser(studio: studio)
+                .background(MainWindowLifetime().frame(width: 0, height: 0))
+        }
+        .defaultSize(width: 900, height: 660)
         Window("YouTube Details", id: "youtube-details") {
             Group {
             if let project = studio.selected, project.isYouTubeURLProject { ScrollView { YouTubeDetailsView(studio: studio, project: project, startWithCaptions: studio.youtubeDetailAction == "youtube-captions") } }
@@ -178,7 +183,9 @@ private struct NewProjectCommands: Commands {
                     beginNewProject(source: .cloud)
                 }
                 .disabled(!studio.canBeginNewProject || !studio.settings.vertexConnected)
-                Divider()
+            }
+            Divider()
+            if studio.showsCloudStorageCommands {
                 Button("Open Cloud Videos…", systemImage: "icloud.and.arrow.down") {
                     openWindow(id: "studio")
                     studio.openCloudVideos()
@@ -186,7 +193,14 @@ private struct NewProjectCommands: Commands {
                 .keyboardShortcut(StudioShortcut.cloudBrowser.key, modifiers: StudioShortcut.cloudBrowser.modifiers)
                 .disabled(!studio.canOpenCloudVideos)
             }
+            if studio.canBrowseGeminiFiles {
+                Button("Browse Gemini Files…", systemImage: "doc.on.doc") { openGeminiFiles() }
+            }
         }
+    }
+
+    private func openGeminiFiles() {
+        if studio.canBrowseGeminiFiles { openWindow(id: "gemini-files-browser") }
     }
 
     private func beginNewProject(source: NewProjectSource = .videoFile) {

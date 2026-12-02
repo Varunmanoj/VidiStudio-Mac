@@ -1,3 +1,29 @@
+## 2026-12-02 — Gemini Files refresh progress, 1.0.498 (498)
+
+The Refresh button replaces its icon with a native spinner while files are listed. The label and spacing stay fixed, and toolbar, Actions menu and keyboard activation share the same duplicate-request guard. The browser posts “Loading Gemini Files…” through NSAccessibility on the listing transition and restores Refresh on completion or error.
+
+Installed the signed 1.0.498 build 498 and verified matching Share, Safari and Finder extensions under team LLVWNNUV26, PlugInKit registration and a single Spotlight and LaunchServices app path. Native SwiftUI fixtures verified the progress state, stable Refresh bounds and exactly one loading announcement call per initial listing and refresh in Light and Dark. The 116 menu, desktop layout and Files tests passed. Audible VoiceOver output was not exercised. The local Xcode mcpbridge tools were absent, so a new session is needed for that integration. Packaging and installation used the repository script.
+
+## 2026-12-02 — Provider-scoped inspector and Gemini Files, 1.0.497 (497)
+
+The editor shows AI analysis and narration as independent funding choices. Billing and usage shows one available balance only when signed in and at least one active service uses Vidi Account. Personal keys, separate Google Cloud analysis and device narration are identified in their own rows. The visible, active credit row announces balance changes through VoiceOver. The Gemini Files browser uses the verified personal Gemini Developer API key, aligns its toolbar at the top, centers the empty state and confirms before deleting the selected temporary file. Managed uploads show a dedicated error when the shared 20 GB project has insufficient storage.
+
+Installed the signed app with matching Share, Safari and Finder extensions at 1.0.497 build 497 and signing team LLVWNNUV26. PlugInKit and Spotlight verified the installed copy. Native inspector fixtures checked personal, mixed and managed selections at 250 and 310 points in Light and Dark. Native browser fixtures verified centered empty geometry in both themes. A preselected synthetic row verified Cancel, confirmed deletion and refreshed the list. The packaged engine deleted a synthetic Gemini upload and Google verified its removal. Menu, layout and billing checks passed. The quota warning used simulated provider failures. The local mcpbridge tools were absent from this session, so packaging and installed checks used the repository script. Reconnect Xcode MCP in a new session for that integration.
+
+The account endpoint is live in Firebase and both public Help feeds carry the changes from website commit eb335bc. Desktop builds are installed locally.
+
+## 2026-12-02 — Managed Gemini Files uploads, 1.0.493 (493)
+
+Local Vidi Account video analysis can request resumable uploads to the managed Gemini Files project. The request allows 2 GB per file and uses Google’s shared 20 GB project quota. The chosen model determines supported video duration. Updated clients retain small-file compatibility with the current service until deployment.
+
+Installed and launched the signed 1.0.493 app. PlugInKit verified the Share, Safari and Finder extensions at build 493 with signing team LLVWNNUV26. Spotlight and LaunchServices reported just /Applications/VidiStudio.app. The packaged engine doctor and 13 import and YouTube playback tests passed. The 119 paired menu, layout and billing tests passed. The new desktop upload client delivered a synthetic 19.1 MB, 10-minute-15-second clip through the deployed account service and Gemini Files API. Live billing and cleanup passed. The published Mac Help feed includes the upload limits and billing guidance.
+
+## 2026-12-02 — Dedicated speech models and provider names, 1.0.492 (492)
+
+Speech transcription shows dedicated recorded-audio models. The separate video transcription picker retains compatible video models. Vidi Account uses its dedicated speech model when a saved speech setting points to a general model. Account and billing shows provider names and eligible managed narration providers. Recent account activity shows the transaction type and credit amount.
+
+The signed 1.0.492 build 492 replaced the installed app with matching Share, Safari and Finder extensions under team LLVWNNUV26. PlugInKit verified the installed extensions, Spotlight and LaunchServices returned one app, and the packaged engine doctor passed. The native accessibility tree confirmed the speech menu only offered Gemini 3.5 Transcribe, the video menu still offered Gemini 4 Hydrogen, and the 300-credit top-up showed Gemini and Sarvam without model IDs in Account and billing. Menu, layout and 116 paired and billing checks passed. Help is live at website commit 098faef.
+
 ## 2026-12-02 — Vidi Account appears first in Settings, 1.0.491 (491)
 
 Vidi Account appears first in the AI and Narration pickers and their context menus. It is the default for new settings. Existing provider selections carry forward.
