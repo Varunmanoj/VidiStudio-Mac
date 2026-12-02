@@ -1845,6 +1845,15 @@ struct ProcessingInspector: View {
 
     var body: some View {
         VStack(spacing: 0) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Billing and usage").font(.headline).accessibilityAddTraits(.isHeader)
+                Text("Vidi credits used: 0")
+                Text("Cloud AI and voices use your provider account. On-device narration is free.")
+                    .font(.caption)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(12)
+            Divider()
             ScrollView {
                 VStack(alignment: .leading, spacing: 12) {
             if let project = studio.selected {
