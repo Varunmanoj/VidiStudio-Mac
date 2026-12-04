@@ -1,3 +1,9 @@
+## 2026-12-04 — Publisher sign-in configuration, 1.0.499 (499)
+
+Mac builds read the Vidi Account Firebase Auth client key from an ignored publisher file. Release packaging requires that input. The repository's pre-commit hook checks staged files for Google credential patterns and reports matching filenames only.
+
+The signed app installed and launched at 1.0.499 build 499 with matching Share, Safari and Finder extensions, signing continuity and registration under team LLVWNNUV26. Spotlight and LaunchServices each listed only /Applications/VidiStudio.app. The installed publisher input matched the local configuration. The packaged engine doctor and 25 account, key-validation and Gemini Files tests passed. Three staged credential fixtures triggered the hook. The Windows version metadata was synchronized. Live account sign-in and native Windows execution were not exercised. The optional full hook suite also reported two pre-existing speech UI contract failures in unchanged sources (Sarvam control layout and the cloud narration provider list).
+
 ## 2026-12-02 — Gemini Files refresh progress, 1.0.498 (498)
 
 The Refresh button replaces its icon with a native spinner while files are listed. The label and spacing stay fixed, and toolbar, Actions menu and keyboard activation share the same duplicate-request guard. The browser posts “Loading Gemini Files…” through NSAccessibility on the listing transition and restores Refresh on completion or error.

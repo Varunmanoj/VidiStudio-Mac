@@ -29,6 +29,10 @@ Install **Describe with Vidi Studio** from the [Chrome Web Store](https://chrome
 
 ## Build and run
 
+For Vidi Account sign-in, place the VidiStudio project's Firebase Authentication web key on one line in `Config/firebase-auth-web-key.txt`. Git ignores this publisher input. Distributable builds include the value, so use a key restricted to the required Firebase services. Keep personal Gemini keys in the app's AI settings. A development build without the publisher file can still run workflows that do not use Vidi Account.
+
+Enable the repository's staged Google credential check and existing validation hooks in each clone with `git config core.hooksPath .githooks`.
+
 ```sh
 ./script/build_and_run.sh --verify
 ```

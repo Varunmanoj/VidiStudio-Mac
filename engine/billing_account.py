@@ -10,6 +10,7 @@ import os
 from pathlib import Path
 import re
 import secrets
+import sys
 import tempfile
 import time
 from urllib.parse import parse_qs, urlencode, urljoin, urlparse, urlsplit
@@ -21,7 +22,6 @@ from vertex_ai import vault
 
 SITE = 'https://vidistudio.varunmanojkumar.in/account/'
 API = 'https://asia-south1-vidistudio.cloudfunctions.net/vidiAccount'
-WEB_KEY = 'AIzaSyCFD3cFOL00hP4zuxdG3DmdBKm5bEd4J4I'
 SERVICE = 'com.vidistudio.account'
 SUBJECT = 'vidistudio'
 COMMANDS = ('account-sign-in', 'account-sign-out', 'account-dashboard', 'account-watch', 'account-web', 'account-delete')
@@ -42,11 +42,26 @@ def post(url, data, token=None):
     return response.json()
 
 
+def firebase_auth_key():
+    filename = 'firebase-auth-web-key.txt'
+    if getattr(sys, 'frozen', False):
+        path = Path(__file__).with_name(filename)
+    else:
+        path = Path(__file__).resolve().parents[1] / 'Config' / filename
+    try:
+        key = path.read_text(encoding='ascii').strip()
+    except (OSError, UnicodeError):
+        key = ''
+    if not re.fullmatch(r'AIza[A-Za-z0-9_-]{35}', key):
+        raise ValueError('This installation is missing its Vidi Account sign-in configuration.')
+    return key
+
+
 def refresh():
     token = vault().get_password(SERVICE, SUBJECT)
     if not token:
         return None
-    data = post('https://securetoken.googleapis.com/v1/token?key=' + WEB_KEY, {'grant_type':'refresh_token','refresh_token':token})
+    data = post('https://securetoken.googleapis.com/v1/token?key=' + firebase_auth_key(), {'grant_type':'refresh_token','refresh_token':token})
     if data['refresh_token'] != token:
         vault().set_password(SERVICE,SUBJECT,data['refresh_token'])
     return data
@@ -104,6 +119,7 @@ h1 + p {{ color: light-dark(#495467, #b9c2d5); }}
 
 
 def sign_in():
+    web_key = firebase_auth_key()
     state, verifier = secrets.token_urlsafe(32), secrets.token_urlsafe(32)
     challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).decode().rstrip('=')
     completed = False
@@ -130,7 +146,7 @@ def sign_in():
                 try:
                     result = post(API, dict(action='exchange', code=code, state=state, verifier=verifier))
                     session = post(
-                        'https://identitytoolkit.googleapis.com/v1/accounts:signInWithCustomToken?key=' + WEB_KEY,
+                        'https://identitytoolkit.googleapis.com/v1/accounts:signInWithCustomToken?key=' + web_key,
                         {'token': result['customToken'], 'returnSecureToken': True},
                     )
                     vault().set_password(SERVICE, SUBJECT, session['refreshToken'])

@@ -17,3 +17,13 @@ Google API Clients/
 /Google Api Clients*/
 
 /Config/vertex-desktop.json
+
+# Local credentials and publisher inputs
+firebase-auth-web-key.txt
+.env
+.env.*
+!.env.example
+!.env.sample
+client_secret_*.json
+application_default_credentials.json
+*-firebase-adminsdk-*.json
