@@ -96,8 +96,8 @@ struct UserFacingIssue: Equatable {
         }
     }
 
-    static var privateYouTubeRefreshSignIn: UserFacingIssue {
-        UserFacingIssue(title: "YouTube Sign-In Required", message: YouTubeVideo.privateRefreshSignInMessage)
+    static var privateYouTubeRefresh: UserFacingIssue {
+        UserFacingIssue(title: "YouTube Details Could Not Be Refreshed", message: YouTubeVideo.privateRefreshMessage)
     }
 
     static func managedVideoUpload(_ detail: String?) -> UserFacingIssue? {
@@ -115,7 +115,7 @@ struct UserFacingIssue: Equatable {
                           failureKind: String? = nil) -> UserFacingIssue {
         if let issue = managedVideoUpload(technicalDetails) { return issue }
         if command == "update-youtube-metadata", technicalDetails == YouTubeVideo.privateVideoMessage {
-            return .privateYouTubeRefreshSignIn
+            return .privateYouTubeRefresh
         }
         if technicalDetails == YouTubeVideo.privateAnalysisMessage || failureKind == "private-youtube-video" {
             return UserFacingIssue(title: "AI Analysis Unavailable", message: YouTubeVideo.privateAnalysisMessage)
@@ -267,7 +267,7 @@ struct UserFacingIssue: Equatable {
         case "import-youtube", "prepare-youtube":
             return UserFacingIssue(
                 title: "YouTube Video Couldn’t Be Added",
-                message: "Check the video link and your AI connection. For a private video, connect the Google account that owns it to Vertex AI."
+                message: "Use a YouTube video with visibility set to Public or Unlisted. Private and other restricted visibility settings cannot be analyzed by Gemini. Check the link, your Gemini settings, and your internet connection, then try again."
             )
         case "prepare-video", "probe-video", "generate-thumbnails":
             return UserFacingIssue(

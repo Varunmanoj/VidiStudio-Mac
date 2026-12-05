@@ -3,11 +3,11 @@ import Foundation
 
 struct YouTubeProjectPreview {
     let video: YouTubeVideo
-    var account: YouTubeConnection?
     let thumbnail: NSImage
-    var videoID: String { video.id }
-    var canonicalURL: String { video.url }
-    var title: String { video.title }
+}
+
+private struct YouTubeOEmbedMetadata: Decodable {
+    let title: String
 }
 
 enum YouTubeProjectPreviewError: LocalizedError {
@@ -23,25 +23,19 @@ enum YouTubeProjectPreviewError: LocalizedError {
 
 @MainActor
 enum YouTubeProjectPreviewFetcher {
-    static func fetch(_ rawURL: String, settings: StudioSettings) async throws -> YouTubeProjectPreview {
+    static func fetch(_ rawURL: String) async throws -> YouTubeProjectPreview {
         guard let videoID = StudioModel.youtubeVideoID(from: rawURL) else {
             throw YouTubeProjectPreviewError.invalidURL
         }
-        let video = try await YouTubeService.shared.videoForNewProject(videoID, settings: settings)
-        let service = YouTubeService.shared
-        let account = video.visibility == "private"
-            ? service.privateConnection(video.channelID, settings: settings)
-            : service.connections.first { $0.channelID == video.channelID }
-        return await selectedVideo(video, account: account)
-    }
+        let video = try await YouTubeService.shared.video(videoID)
+        try video.requireAvailable()
 
-    static func selectedVideo(_ video: YouTubeVideo, account: YouTubeConnection? = nil) async -> YouTubeProjectPreview {
         let placeholder = NSImage(systemSymbolName: "film", accessibilityDescription: "Video")!
         guard let url = video.safeThumbnailURL,
               let (data, _) = try? await URLSession.shared.data(from: url),
               let thumbnail = NSImage(data: data) else {
-            return YouTubeProjectPreview(video: video, account: account, thumbnail: placeholder)
+            return YouTubeProjectPreview(video: video, thumbnail: placeholder)
         }
-        return YouTubeProjectPreview(video: video, account: account, thumbnail: thumbnail)
+        return YouTubeProjectPreview(video: video, thumbnail: thumbnail)
     }
 }

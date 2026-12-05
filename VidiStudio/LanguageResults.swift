@@ -137,14 +137,13 @@ struct SavedLanguageResult: Codable, Identifiable {
 }
 
 enum SavedAIProvider: String, CaseIterable {
-    case geminiDeveloper = "gemini-developer", vertexAI = "vertex-ai", vertexExpress = "vertex-express"
-    case none, unknown
+    case geminiDeveloper = "gemini-developer"
+    case vidi, none, unknown
 
     var title: String {
         switch self {
         case .geminiDeveloper: "Gemini Developer API"
-        case .vertexAI: "Vertex AI"
-        case .vertexExpress: "Vertex AI Express"
+        case .vidi: "Vidi Account"
         case .none: "No AI processing"
         case .unknown: "Not recorded"
         }

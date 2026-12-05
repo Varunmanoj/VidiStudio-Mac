@@ -312,7 +312,6 @@ struct ProjectBrowserPage: View {
                 }
                 .pickerStyle(.segmented)
 
-                Button("My YouTube Videos…") { openWindow(id: "youtube-browser") }.disabled(busy)
                 Button("Open Project Folder", systemImage: "folder", action: openProjectFolder)
                     .disabled(busy)
                 Button("New Project", systemImage: "plus", action: newProject)
@@ -383,7 +382,6 @@ struct ProjectBrowserPage: View {
         if project.youtubeURL.flatMap(StudioModel.youtubeVideoID) != nil {
             Button("Open in YouTube", systemImage: "arrow.up.right.square") { studio.openYouTubeInBrowser(project) }
         }
-        CloudVideoActions(studio: studio, project: project).disabled(studio.busy)
         Button("Open Project Settings…", systemImage: "gearshape") { studio.requestProjectManagement("project-settings", project: project) }
             .disabled(!studio.canManageProject("project-settings", project: project))
         Button("Open in Project Folder", systemImage: "folder") {

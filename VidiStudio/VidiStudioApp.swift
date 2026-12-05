@@ -112,11 +112,6 @@ struct VidiStudioApp: App {
                 .writingToolsAffordanceVisibility(.hidden)
                 .frame(minWidth: 760, minHeight: 560)
                 .task { YouTubeService.expireCaches(library: studio.settings.libraryPath) }
-                .onChange(of: YouTubeService.shared.googleConnectionRevision) {
-                    studio.invalidateCloudPermissions()
-                    studio.settings.vertexConnected = KeychainStore.hasVertexSignIn
-                    NotificationCenter.default.post(name: .vidiStudioCloudAccountDidChange, object: studio)
-                }
         }
         .defaultSize(width: 1200, height: 780)
         .windowToolbarStyle(.automatic)
@@ -136,10 +131,6 @@ struct VidiStudioApp: App {
             return WindowPlacement(x: frame.minX, y: frame.minY, width: frame.width, height: frame.height)
         }
         .windowToolbarStyle(.automatic)
-        Window("My YouTube Videos", id: "youtube-browser") {
-            YouTubeBrowserView(studio: studio)
-                .background(MainWindowLifetime().frame(width: 0, height: 0))
-        }
         Window("Gemini Files", id: "gemini-files-browser") {
             GeminiFilesBrowser(studio: studio)
                 .background(MainWindowLifetime().frame(width: 0, height: 0))
@@ -147,7 +138,7 @@ struct VidiStudioApp: App {
         .defaultSize(width: 900, height: 660)
         Window("YouTube Details", id: "youtube-details") {
             Group {
-            if let project = studio.selected, project.isYouTubeURLProject { ScrollView { YouTubeDetailsView(studio: studio, project: project, startWithCaptions: studio.youtubeDetailAction == "youtube-captions") } }
+            if let project = studio.selected, project.isYouTubeURLProject { ScrollView { YouTubeDetailsView(studio: studio, project: project) } }
             else { Text("Choose a YouTube project.").padding() }
             }.background(MainWindowLifetime().frame(width: 0, height: 0))
         }
@@ -178,25 +169,21 @@ private struct NewProjectCommands: Commands {
                 beginNewProject(source: .youtube)
             }
             .disabled(!studio.canBeginNewProject)
-            if studio.showsCloudStorageCommands {
-                Button("New Cloud Project…", systemImage: "cloud") {
-                    beginNewProject(source: .cloud)
-                }
-                .disabled(!studio.canBeginNewProject || !studio.settings.vertexConnected)
-            }
             Divider()
-            if studio.showsCloudStorageCommands {
-                Button("Open Cloud Videos…", systemImage: "icloud.and.arrow.down") {
-                    openWindow(id: "studio")
-                    studio.openCloudVideos()
-                }
-                .keyboardShortcut(StudioShortcut.cloudBrowser.key, modifiers: StudioShortcut.cloudBrowser.modifiers)
-                .disabled(!studio.canOpenCloudVideos)
-            }
             if studio.canBrowseGeminiFiles {
                 Button("Browse Gemini Files…", systemImage: "doc.on.doc") { openGeminiFiles() }
             }
+            Divider()
+            Button("Open Project Folder…", systemImage: "folder") { openProject() }
+                .keyboardShortcut("o", modifiers: [.command, .shift])
+                .disabled(studio.busy)
         }
+    }
+
+    private func openProject() {
+        guard let project = studio.openProject() else { return }
+        if project.requiresLocalYouTubePlayback && !studio.confirmPrivateYouTubeOpen() { return }
+        openWindow(id: "project-editor", value: ProjectEditorWindowValue.preferredWindow(project.id, isPrivate: project.requiresLocalYouTubePlayback))
     }
 
     private func openGeminiFiles() {

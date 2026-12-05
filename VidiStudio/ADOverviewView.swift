@@ -67,7 +67,7 @@ struct ADOverviewView: View {
                 overviewGroup("Project details") {
                     statistic("Project name", value: project.name)
                     Divider()
-                    statistic("Project type", value: project.isYouTubeURLProject ? "YouTube Video" : project.cloudVideo != nil ? "Cloud Storage" : "Local Video")
+                    statistic("Project type", value: project.isYouTubeURLProject ? "YouTube Video" : "Local Video")
                     Divider()
                     statistic("Video duration", value: NarrationTimeFormat.projectDuration(project.duration))
                         .accessibilityLabel("Video duration: \(NarrationTimeFormat.spokenProjectDuration(project.duration))")

@@ -22,7 +22,7 @@ private enum KeychainStore {
     // READY
     // BLOCKED
     func checkVertexOnly() {
-        precondition(readyAIConnections.contains(.googleSignIn) && !readyAIConnections.contains(.developer))
+        precondition(readyAIConnections.isEmpty)
     }
     func check(_ expected: Bool) {
         precondition(readyAIConnections.contains(.developer) == expected)

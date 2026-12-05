@@ -30,7 +30,7 @@ Reference: the authenticated accessivideo.pages.dev application and its React/Py
 | Project creation | No Gemini API key required for local or YouTube projects; the YouTube Gemini access check runs only when a key is configured |
 | AI availability | Quota, credit/billing, permission, and service failures set a persistent AI issue, disable all AI reprocessing across the app, and show Retry AI plus Gemini Settings; existing work and non-AI actions remain available |
 | Exports | SRT, VTT, text, JSON; Video Format picker: MKV (default), MP4, MOV, M4V; Audio Format picker: WAV (default), MP3, M4A for original, narration-only, and described audio |
-| YouTube audio exports | Original YouTube audio, narration-only audio, then combined YouTube audio/narration, each with WAV (default), MP3, and M4A; bundled yt-dlp/Deno retrieval and temporary cleanup; complete mix for manual YouTube Studio upload |
+| YouTube audio exports | Public and unlisted links stream in the YouTube player, with no audio or video downloads. Attach a matching local playback video for media exports. |
 | YouTube video export | Not available for URL-backed projects; narration and text exports remain available |
 | Appearance | Light, dark, system; standard macOS controls and typography; bundled Material Symbols |
 | Settings | Two-column native sidebar; searchable language/region voice browser with samples and refresh; personal key, per-stage model IDs, API version, processing mode, prompt pairs, voice and tool paths |

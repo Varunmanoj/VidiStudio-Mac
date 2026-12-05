@@ -1,3 +1,11 @@
+## 2026-12-05 — API-key Gemini and public YouTube links, 1.0.500 (500)
+
+Removed desktop YouTube account sign-in, signed-in catalog and caption downloads, Vertex AI, and Google Cloud Storage. Public/unlisted YouTube metadata and caption availability remain in the editor, with local caption-file imports and saved edits preserved. AI Settings and inspector attribution keep Gemini Developer API and Vidi Account. Old provider preferences fall back to Developer and old result attribution remains saved but is not offered as a provider. The local video 2 GB limit and smaller-copy options stay in place.
+
+Google Cloud Data Access removed the YouTube and Cloud Platform OAuth scopes. Verification Center reports no sensitive or restricted scopes to verify. The separate branding review remains visible. Public YouTube API-key settings and basic account sign-in were not changed.
+
+Installed the signed 1.0.500 build 500. Share, Safari and Finder extensions match under team LLVWNNUV26 with verified signing continuity and registration. Spotlight and LaunchServices list one app at /Applications/VidiStudio.app. The installed app fetched live public YouTube details, showed captions available in the editor inspector and offered only the two retained AI choices. Menu and layout parity, 107 related tests, five saved-provider/model-picker tests, 88 tests against the signed engine, and 11 Gemini voice/Files tests passed. Gemini voice tests used mocked transport. The website and privacy changes were previewed locally and are not published.
+
 ## 2026-12-04 — Publisher sign-in configuration, 1.0.499 (499)
 
 Mac builds read the Vidi Account Firebase Auth client key from an ignored publisher file. Release packaging requires that input. The repository's pre-commit hook checks staged files for Google credential patterns and reports matching filenames only.

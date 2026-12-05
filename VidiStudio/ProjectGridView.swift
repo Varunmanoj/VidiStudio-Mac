@@ -1,25 +1,6 @@
 import SwiftUI
 import AppKit
 
-struct CloudVideoActions: View {
-    let studio: StudioModel
-    let project: StudioProject
-
-    var body: some View {
-        if studio.showsCloudVideoActions(for: project) && project.cloudVideo != nil {
-            Button("Open Video in Google Cloud Console", systemImage: "arrow.up.right.square") { studio.cloudAction("cloud-open", project: project) }
-            if studio.cloudPermissions(for: project)?.rename == true {
-                Button("Rename Cloud Video…", systemImage: "pencil") { studio.cloudAction("cloud-rename", project: project) }
-            }
-            if studio.cloudPermissions(for: project)?.delete == true {
-                Button("Remove Cloud Video…", systemImage: "icloud.slash") { studio.cloudAction("cloud-remove", project: project) }
-            }
-        } else if studio.showsCloudVideoActions(for: project) && project.originalCloudVideo != nil {
-            Button("Upload Video to Cloud Storage…", systemImage: "icloud.and.arrow.up") { studio.cloudAction("cloud-upload", project: project) }
-        }
-    }
-}
-
 struct ProjectGridView: View {
     let studio: StudioModel
     let projects: [StudioProject]
@@ -82,7 +63,6 @@ struct ProjectGridView: View {
                         if project.youtubeURL.flatMap(StudioModel.youtubeVideoID) != nil {
                             Button("Open in YouTube", systemImage: "arrow.up.right.square") { studio.openYouTubeInBrowser(project) }
                         }
-                        CloudVideoActions(studio: studio, project: project).disabled(studio.busy)
         Button("Open Project Settings…", systemImage: "gearshape") { studio.requestProjectManagement("project-settings", project: project) }
             .disabled(!studio.canManageProject("project-settings", project: project))
         Button("Open in Project Folder", systemImage: "folder") {

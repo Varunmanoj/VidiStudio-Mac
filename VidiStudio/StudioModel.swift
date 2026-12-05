@@ -1014,7 +1014,6 @@ struct ImportAssetSelection {
     var adAudioMode: ImportedADAudioMode = .narration
     /// Reviewed timing JSON created by the TXT timing editor.
     var transcriptTiming: URL?
-    var transcriptCaptionProvenance: URL?
     var adTranscriptTiming: URL?
 
     var hasAny: Bool {
@@ -1296,7 +1295,7 @@ struct StudioSettings: Codable, Equatable {
     /// Reveals advanced Settings surfaces such as Developer prompts. Off by default.
     var developerMode = false
     var hasPersonalGeminiKey: Bool {
-        !apiKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || KeychainStore.vertex.containsValue()
+        !apiKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
     var developerModeEnabled: Bool { developerMode && hasPersonalGeminiKey }
     var ttsMode = "vidi" {
@@ -1726,9 +1725,7 @@ final class StudioModel {
     var languageDeletionProject: StudioProject?
     var languageDeletionComponent: GeneratedContentComponent?
 
-    var showingYouTubeBrowser = false
     var showingYouTubeDetails = false
-    var youtubeDetailAction = "youtube-details"
     var youtubeInspectorRefresh: String?
     var youtubeRefreshApprovedProjectID: String?
     static let defaultErrorTitle = "VidiStudio Couldn’t Finish"
@@ -1748,6 +1745,7 @@ final class StudioModel {
     var selectedID: String? { didSet { if persistsProjectSelection { UserDefaults.standard.set(selectedID, forKey: "lastProjectID") } } }
     var settings = StudioSettings() {
         didSet {
+            if settings.aiProvider == "vertex" { settings.aiProvider = "developer" }
             if settings.aiProvider != oldValue.aiProvider || settings.vertexAuth != oldValue.vertexAuth || settings.vertexProject != oldValue.vertexProject { aiServiceIssue = nil }
             guard settingsPersistenceEnabled, !applyingExternalSettings, settings != oldValue else { return }
             persistSettings(reloadProjects: settings.libraryPath != oldValue.libraryPath)
@@ -1810,7 +1808,7 @@ final class StudioModel {
     private var newProjectHost: UUID?
     var isBrowsingCloudVideos = false
     var canBeginNewProject: Bool { !busy && !isCreatingProject && !isBrowsingCloudVideos }
-    var showsCloudStorageCommands: Bool { settings.aiProvider != "vidi" || settings.vertexConnected }
+    var showsCloudStorageCommands: Bool { false }
     var canOpenCloudVideos: Bool { canBeginNewProject && showsCloudStorageCommands }
     func openCloudVideos() {
         guard canOpenCloudVideos else { return }
@@ -1820,7 +1818,7 @@ final class StudioModel {
     /// Opens the New Project dialog. Local and YouTube projects can be created
     /// without a Gemini key; AI actions explain their own prerequisites later.
     func beginNewProject(source: NewProjectSource = .videoFile, host: UUID? = nil) {
-        guard canBeginNewProject, source != .cloud || settings.vertexConnected else { return }
+        guard canBeginNewProject else { return }
         newProjectSource = source
         newProjectHost = host
         isCreatingProject = true
@@ -1849,7 +1847,7 @@ final class StudioModel {
         projectCloudPermissions.removeAll()
     }
 
-    func verifyCloudPermissions(bucket: String, object: String, sourceProject: String? = nil) async -> CloudObjectPermissions? {
+    func verifyCloudPermissions(bucket: String, object: String) async -> CloudObjectPermissions? {
         guard settings.vertexConnected,
               let engine = Bundle.main.resourceURL?.appendingPathComponent("Engine/vidistudio-engine") else { return nil }
         let configuration = StudioSettings.url.path
@@ -1857,7 +1855,6 @@ final class StudioModel {
             let process = Process()
             process.executableURL = engine
             process.arguments = ["cloud-object-permissions", "--source-bucket", bucket, "--name", object]
-                + (sourceProject.map { ["--source-project", $0] } ?? [])
             process.environment = ProcessInfo.processInfo.environment.merging(["VIDISTUDIO_CONFIG": configuration]) { _, path in path }
             let output = Pipe()
             process.standardOutput = output
@@ -1897,7 +1894,7 @@ final class StudioModel {
         guard checkingProjectCloudPermissions.insert(request).inserted else { return }
         defer { checkingProjectCloudPermissions.remove(request) }
         projectCloudPermissions.removeValue(forKey: key)
-        let verified = await verifyCloudPermissions(bucket: bucket, object: object, sourceProject: cloud["project"])
+        let verified = await verifyCloudPermissions(bucket: bucket, object: object)
         guard cloudPermissionKey(for: project) == key, session == cloudPermissionsSession else { return }
         projectCloudPermissions[key] = verified
     }
@@ -1919,13 +1916,7 @@ final class StudioModel {
     var apiKeyVerificationMessage: String? = nil
     var activeAIConnection: AIConnection { AIConnection(provider: settings.aiProvider, authentication: settings.vertexAuth) }
     private var configuredAIConnections: [AIConnection] {
-        AIConnection.allCases.filter { connection in
-            switch connection {
-            case .developer: DeveloperKeyVerification.shared.accepts(settings.apiKey)
-            case .googleSignIn: settings.vertexConnected
-            case .express: KeychainStore.vertex.containsValue()
-            }
-        }
+        DeveloperKeyVerification.shared.accepts(settings.apiKey) ? [.developer] : []
     }
     private var readyAIConnections: [AIConnection] {
         guard !developerKeyRequired else { return [] }
@@ -2011,9 +2002,7 @@ final class StudioModel {
         guard let project, !project.requiresLocalYouTubePlayback, project.cloudVideo == nil else { return nil }
         return BillingAccount.shared.managedModel(settings)
     }
-    func usesSeparateGoogleCloud(for project: StudioProject?) -> Bool {
-        settings.aiProvider == "vidi" && settings.vertexConnected && project?.cloudVideo != nil
-    }
+    func usesSeparateGoogleCloud(for project: StudioProject?) -> Bool { false }
     var hasValidApiKey: Bool { canUseAI(for: selected) }
     func canUseAI(for project: StudioProject?) -> Bool {
         let ready = settings.aiProvider == "vidi" ? (managedAnalysisModel(for: project) != nil || usesSeparateGoogleCloud(for: project)) : !readyAIConnections.isEmpty
@@ -2298,7 +2287,8 @@ final class StudioModel {
             for (key, value) in saved where key != "models" && key != "prompts" { merged[key] = value }
         }
         var seededCaptionDisplayMode = false
-        merged["vertexConnected"] = KeychainStore.hasVertexSignIn
+        merged["vertexConnected"] = false
+        if merged["aiProvider"] as? String == "vertex" { merged["aiProvider"] = "developer" }
         if let data = try? JSONSerialization.data(withJSONObject: merged), let decoded = try? JSONDecoder().decode(StudioSettings.self, from: data) {
             settings = decoded
         }
@@ -2346,7 +2336,6 @@ final class StudioModel {
         selectedID = UserDefaults.standard.string(forKey: "lastProjectID")
         if persistSelection, activeAIConnection == .googleSignIn, settings.vertexConnected, !settings.vertexProject.isEmpty {
             let project = settings.vertexProject
-            Task { try? await VertexProjectAvailability.shared.check(project) }
         }
     }
 
@@ -2525,10 +2514,7 @@ final class StudioModel {
             projectIntegrity = reports
         }
     }
-    var canUploadCloudVideo: Bool {
-        settings.vertexConnected && !settings.vertexProject.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-            && !settings.vertexBucket.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-    }
+    var canUploadCloudVideo: Bool { false }
 
     func showsCloudVideoActions(for project: StudioProject) -> Bool {
         canUploadCloudVideo && project.hasCloudStorageVideo
@@ -2640,23 +2626,18 @@ final class StudioModel {
             error = "VidiStudio couldn’t open this video. Choose an available video and try again."
             return .cancel
         }
-        if asCloud && size <= LocalVideoFilePolicy.maximumSizeBytes { return .cloud }
-        if !asCloud && size <= LocalVideoFilePolicy.maximumSizeBytes { return .local }
+        if size <= LocalVideoFilePolicy.maximumSizeBytes { return .local }
 
-        let fitsCloud = size <= LocalVideoFilePolicy.maximumCloudSizeBytes
-        let offerUpload = fitsCloud && canUploadCloudVideo
         let alert = NSAlert()
         alert.alertStyle = .warning
         alert.messageText = "Video Is Too Large"
         alert.informativeText = LocalVideoFilePolicy.analysisSizeWarning(size)
         alert.addButton(withTitle: "Choose a Smaller Video")
         alert.addButton(withTitle: "Create Smaller AI Copy")
-        if offerUpload { alert.addButton(withTitle: "Upload to Cloud Storage") }
         alert.addButton(withTitle: "Cancel").keyEquivalent = "\u{1b}"
         switch alert.runModal() {
         case .alertFirstButtonReturn: return .smaller
         case .alertSecondButtonReturn: return .reduce
-        case .alertThirdButtonReturn where offerUpload: return .cloud
         default: return .cancel
         }
     }
@@ -2669,7 +2650,7 @@ final class StudioModel {
             do {
                 guard let id = Self.youtubeVideoID(from: rawURL) else { throw YouTubeFailure("Enter a valid YouTube video link.") }
                 let video = try await YouTubeService.shared.video(id)
-                openYouTubeVideo(video, name: name) { completion?($0) }
+                openYouTubeVideo(video) { completion?($0) }
             } catch { self.error = error.localizedDescription; completion?(nil) }
         }
         return true
@@ -3035,8 +3016,9 @@ final class StudioModel {
     private func confirmDeletion(title: String, message: String, actionTitle: String) -> Bool {
         DeletionConfirmation.ask(title, message: message, action: actionTitle)
     }
-    func openProject() {
-        guard !busy else { return }
+    @discardableResult
+    func openProject() -> StudioProject? {
+        guard !busy else { return nil }
         let panel = NSOpenPanel(); panel.canChooseDirectories = true; panel.canChooseFiles = false
         panel.message = "Choose a VidiStudio folder containing project.json."
         if panel.runModal() == .OK, let chosenFolder = panel.url {
@@ -3052,10 +3034,12 @@ final class StudioModel {
                 recent.insert(folder.path, at: 0)
                 UserDefaults.standard.set(Array(recent.prefix(50)), forKey: "recentProjectFolders")
                 projects.removeAll { $0.id == p.id }; projects.insert(p, at: 0); selectedID = p.id
+                return p
             } catch {
                 present(.projectOpen, technicalDetails: error.localizedDescription, context: "Open project")
             }
         }
+        return nil
     }
     func loadGeminiModels() {
         guard settings.aiProvider != "vertex" else { return }
@@ -3365,7 +3349,7 @@ final class StudioModel {
         alert.addButton(withTitle: "Switch and Continue")
         alert.addButton(withTitle: "Cancel")
         guard alert.runModal() == .alertFirstButtonReturn, !busy, readyAIConnections.contains(connection) else { return false }
-        settings.aiProvider = connection == .developer ? "developer" : "vertex"
+        settings.aiProvider = "developer"
         if connection != .developer { settings.vertexAuth = connection == .express ? "express" : "signin" }
         return true
     }
@@ -3603,25 +3587,16 @@ final class StudioModel {
             "VIDISTUDIO_NETWORK_EVENTS": "1",
             "VIDISTUDIO_YOUTUBE_AVAILABLE": ConnectivityService.shared.available(.youtube) ? "1" : "0",
         ]) { _, new in new }
-        environment.removeValue(forKey: "VIDISTUDIO_YOUTUBE_OWNER_SUBJECT")
-        if let index = extra.firstIndex(of: "--youtube-metadata"), extra.indices.contains(index + 1),
-           let data = try? Data(contentsOf: URL(fileURLWithPath: extra[index + 1])),
-           let video = try? JSONDecoder().decode(YouTubeVideo.self, from: data), video.visibility == "private" {
-            environment["VIDISTUDIO_YOUTUBE_OWNER_SUBJECT"] = YouTubeService.shared.privateConnection(video.channelID, settings: settings)?.subject
-        }
         environment.removeValue(forKey: "VIDISTUDIO_VERTEX_KEY")
-        if settings.aiProvider == "vertex", settings.vertexAuth == "express", let key = KeychainStore.vertex.read() {
-            environment["VIDISTUDIO_VERTEX_KEY"] = key
-        }
         environment.removeValue(forKey: "VIDISTUDIO_API_KEY")
         if !apiKey.isEmpty, settings.aiProvider != "vidi" || (settings.ttsMode == "gemini" && OnlineRequirements.narrationCommands.contains(command)) {
             environment["VIDISTUDIO_API_KEY"] = apiKey
         }
         environment["VIDISTUDIO_MANAGED_AI_MODEL"] = managedAnalysisModel(for: target)
-        environment["VIDISTUDIO_MANAGED_AI_PROVIDER"] = settings.aiProvider == "vertex" ? "vertex" : "gemini"
+        environment["VIDISTUDIO_MANAGED_AI_PROVIDER"] = "gemini"
         environment["VIDISTUDIO_MANAGED_AI_MODELS"] = try? String(decoding: JSONEncoder().encode(BillingAccount.shared.managedAnalysisOptions(settings)), as: UTF8.self)
         environment["VIDISTUDIO_MANAGED_TRANSCRIPTION_MODELS"] = try? String(decoding: JSONEncoder().encode(BillingAccount.shared.speechTranscriptionModels), as: UTF8.self)
-        environment["VIDISTUDIO_USE_GOOGLE_CLOUD_ANALYSIS"] = useSeparateCloud ? "1" : nil
+        environment.removeValue(forKey: "VIDISTUDIO_USE_GOOGLE_CLOUD_ANALYSIS")
         environment["VIDISTUDIO_MANAGED_NARRATION"] = managedNarration(for: target).flatMap { try? String(decoding: JSONEncoder().encode($0), as: UTF8.self) }
         environment["VIDISTUDIO_MANAGED_ELEVENLABS"] = nil
         environment["VIDISTUDIO_MANAGED_SARVAM"] = nil
@@ -4208,7 +4183,6 @@ final class StudioModel {
         if let transcript = selection.transcript {
             var arguments = ["--input", transcript.path]
             if let timing = selection.transcriptTiming { arguments += ["--timing-input", timing.path] }
-            if let provenance = selection.transcriptCaptionProvenance { arguments += ["--caption-provenance", provenance.path] }
             steps.append(("import-transcript", arguments))
         }
         if let adTranscript = selection.adTranscript {

@@ -70,22 +70,17 @@ struct YouTubeInspectorInformationView: View {
     private func language(_ value: String?) -> String { value.flatMap { Locale.current.localizedString(forIdentifier: $0) } ?? value ?? "Unavailable" }
     private func startRefresh() {
         guard !refreshing, request == nil else { return }
-        request = Task { await refresh(showPrivateSignInDialog: true); request = nil }
+        request = Task { await refresh(); request = nil }
     }
-    private func refresh(showPrivateSignInDialog: Bool = false) async {
+    private func refresh() async {
         guard let id = project.youtubeURL.flatMap(StudioModel.youtubeVideoID), !refreshing else { return }
         refreshing = true; issue = nil; defer { refreshing = false }
         do {
-            let value = try await YouTubeService.shared.refreshedProjectVideo(id, project: project, settings: studio.settings)
+            let value = try await YouTubeService.shared.refreshedProjectVideo(id, project: project)
             try Task.checkCancellation()
             while studio.busy { try await Task.sleep(for: .milliseconds(100)); try Task.checkCancellation() }
             guard studio.selectedID == project.id else { return }
             studio.saveYouTubeMetadata(value, project: project)
-        } catch YouTubeLinkIssue.privateRefreshSignIn {
-            if showPrivateSignInDialog, !Task.isCancelled, studio.selectedID == project.id {
-                refreshing = false
-                studio.present(.privateYouTubeRefreshSignIn, context: "Refresh YouTube details")
-            }
         } catch is CancellationError {} catch {
             issue = error.localizedDescription
             AccessibilityNotification.Announcement(error.localizedDescription).post()
@@ -118,9 +113,6 @@ struct YouTubeProjectLinkButtons: View {
 
     @ViewBuilder private var links: some View {
         Button("Open in YouTube", systemImage: "arrow.up.right.square") { studio.openYouTubeInBrowser(project) }
-        if project.connectedYouTubeStudioURL != nil {
-            Button("Open in YouTube Studio", systemImage: "pencil") { studio.openProjectInYouTubeStudio(project) }
-        }
     }
 }
 

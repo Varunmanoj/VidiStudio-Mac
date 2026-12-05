@@ -152,7 +152,7 @@ final class BillingAccount {
         Self.voiceProviders.filter { narrationChoices($0.0) != nil }
     }
     func providerNames(_ settings: StudioSettings) -> (analysis: String, narration: String) {
-        let analysis = settings.aiProvider == "vertex" ? "Vertex AI" : "Gemini"
+        let analysis = "Gemini"
         let narration = switch settings.ttsMode {
         case "vidi": accountVoiceProviders.isEmpty ? "Unavailable" : accountVoiceProviders
         case "gemini": "Gemini"
@@ -182,7 +182,7 @@ final class BillingAccount {
         ]
     }
     func funding(_ settings: StudioSettings, googleCloudAnalysis: Bool = false) -> (String,String) {
-        let ai = settings.aiProvider == "vertex" ? (settings.vertexAuth == "express" ? "Vertex express" : "Vertex " + settings.vertexProject) : "Gemini"
+        let ai = "Gemini Developer API"
         let unavailable: String
         if balanceIsStale || creditBalance == nil {
             unavailable = "Credit balance unavailable"
@@ -192,12 +192,10 @@ final class BillingAccount {
             unavailable = "Vidi credits unavailable for this provider"
         }
         let analysis: String
-        if googleCloudAnalysis {
-            analysis = "Vertex AI · Your Google Cloud project"
-        } else if settings.aiProvider == "vidi", !signedIn {
+        if settings.aiProvider == "vidi", !signedIn {
             analysis = "Vidi Account"
         } else if settings.aiProvider != "vidi", settings.hasApiKey {
-            analysis = ai + (settings.aiProvider == "vertex" && settings.vertexAuth != "express" ? " · Your Google Cloud project" : " · Your API key")
+            analysis = ai + " · Your API key"
         } else if let model = managedModel(settings) {
             analysis = "Gemini · Vidi credits · " + model
         } else {

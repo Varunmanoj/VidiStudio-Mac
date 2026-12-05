@@ -18,11 +18,10 @@ func openProjectConfiguration(_ project: StudioProject, studio: StudioModel) {
 enum NewProjectSource: String, CaseIterable, Identifiable {
     case videoFile
     case youtube
-    case cloud
 
     var id: Self { self }
-    var title: String { self == .cloud ? "Cloud Storage" : self == .videoFile ? "Video File" : "YouTube Video" }
-    var icon: String { self == .cloud ? "cloud" : self == .videoFile ? "film" : "play.rectangle" }
+    var title: String { self == .videoFile ? "Video File" : "YouTube Video" }
+    var icon: String { self == .videoFile ? "film" : "play.rectangle" }
 }
 
 private enum NewProjectAssetMode: String, CaseIterable, Identifiable {
@@ -46,28 +45,20 @@ private struct NewProjectView: View {
     @State private var assets = ImportAssetSelection()
     @State private var showingAssetImport = false
     @State private var createdProject: StudioProject?
-    @State private var cloudImport = false
-    @State private var showingCloudBrowser = false
-    @State private var showingYouTubePicker = false
-    @State private var importedCloudProject: StudioProject?
-    @State private var openedYouTubeProject: StudioProject?
 
     init(studio: StudioModel) {
         self.studio = studio
         _source = State(initialValue: studio.newProjectSource)
-        _cloudImport = State(initialValue: studio.newProjectSource == .cloud)
     }
     @State private var videoURL: URL?
     @State private var choosingVideo = false
     @FocusState private var videoChooserFocused: Bool
-    @State private var videoRequiresCloud = false
     @State private var smallerAICopy = false
     @State private var creatingCopy = false
     @State private var youtubeURL = ""
     @State private var youtubePreview: YouTubeProjectPreview?
     @State private var youtubeFetchError: String?
     @State private var fetchingYouTube = false
-    @State private var chooseYouTubeCaptions = false
 
     private var trimmedYouTubeURL: String {
         youtubeURL.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -75,11 +66,9 @@ private struct NewProjectView: View {
 
     private var canCreate: Bool {
         if choosingVideo { return false }
-        if source == .cloud && (!studio.canUploadCloudVideo || cloudImport) { return false }
-        if source == .videoFile && videoRequiresCloud { return false }
         if source != .youtube { return videoURL != nil }
         guard let video = youtubePreview?.video, ConnectivityService.shared.available(.youtube) else { return false }
-        return video.visibility != "private" || YouTubeService.shared.privateConnection(video.channelID, settings: studio.settings) != nil
+        return ["public", "unlisted"].contains(video.visibility)
     }
 
     private var chooseVideoTitle: String { videoURL == nil ? "Choose Video…" : "Choose Different Video…" }
@@ -115,58 +104,13 @@ private struct NewProjectView: View {
             .padding(.bottom, 8)
             Form {
             Section {
-                if studio.settings.vertexConnected {
-                    sourcePicker(NewProjectSource.allCases, selection: $source)
-                } else {
-                    LabeledContent("Project type") {
-                        HStack(spacing: 16) {
-                            sourcePicker([.videoFile, .youtube], selection: $source)
-                            if studio.showsCloudStorageCommands {
-                                sourcePicker([.cloud], selection: .constant(.videoFile))
-                                    .disabled(true)
-                                    .accessibilityHint("Cloud Storage requires Google sign-in in AI settings.")
-                            }
-                        }
-                        .labelsHidden()
-                    }
-                }
+                sourcePicker(NewProjectSource.allCases, selection: $source)
             } header: {
                 Text("Choose a project source")
             }
 
             Section {
-                if source == .cloud {
-                    Picker("Video source", selection: $cloudImport) {
-                        Text("Upload Local Video").tag(false)
-                        Text("Choose from Cloud Storage").tag(true)
-                    }
-                    .onChange(of: cloudImport) {
-                        if cloudImport { browseCloudVideos() }
-                    }
-                    if !studio.settings.vertexConnected { Text("Sign in to Google in Settings > AI.") }
-                }
-                if source == .youtube {
-                    Button("My YouTube Videos…", systemImage: "play.rectangle", action: browseYouTubeVideos)
-                        .disabled(studio.busy || fetchingYouTube)
-                        .contextMenu {
-                            Button("My YouTube Videos…", systemImage: "play.rectangle", action: browseYouTubeVideos)
-                                .disabled(studio.busy || fetchingYouTube)
-                        }
-                    Toggle("Choose YouTube captions after creating", isOn: $chooseYouTubeCaptions)
-                        .contextMenu {
-                            Toggle(isOn: $chooseYouTubeCaptions) {
-                                Label("Choose YouTube captions after creating", systemImage: "captions.bubble")
-                            }
-                        }
-                }
-                if source == .cloud && cloudImport {
-                    Button("Choose from Cloud Storage…", systemImage: "icloud.and.arrow.down", action: browseCloudVideos)
-                        .disabled(!studio.settings.vertexConnected || studio.busy)
-                        .contextMenu {
-                            Button("Choose from Cloud Storage…", systemImage: "icloud.and.arrow.down", action: browseCloudVideos)
-                                .disabled(!studio.settings.vertexConnected || studio.busy)
-                        }
-                } else if source != .youtube {
+                if source != .youtube {
                     LabeledContent("Video file") {
                         Button(chooseVideoTitle, systemImage: "folder", action: chooseVideo)
                             .accessibilityLabel(chooseVideoTitle)
@@ -197,8 +141,7 @@ private struct NewProjectView: View {
                             .requiresInternet(.youtube)
                         }
                         if fetchingYouTube {
-                            VideoBrowserLoadingIndicator(message: "Fetching video details…")
-                                .frame(maxWidth: .infinity)
+                            ProgressView("Fetching video details…")
                                 .controlSize(.small)
                         }
                         if let youtubeFetchError {
@@ -228,20 +171,19 @@ private struct NewProjectView: View {
                                     .frame(width: 180, height: 101)
                                     .clipped()
                                     .clipShape(RoundedRectangle(cornerRadius: 8))
-                                    .accessibilityLabel("Thumbnail for \(youtubePreview.title)")
+                                    .accessibilityLabel("Thumbnail for \(youtubePreview.video.title)")
                                 VStack(alignment: .leading, spacing: 5) {
                                     Text("Project name")
                                         .font(.caption)
                                         .foregroundStyle(.secondary)
-                                    Text(youtubePreview.title)
+                                    Text(youtubePreview.video.title)
                                         .font(.headline)
                                         .textSelection(.enabled)
                                     InspectorInformationRow(label: "YouTube channel", value: youtubePreview.video.channelTitle)
-                                    InspectorInformationRow(label: "Connected account", value: youtubePreview.account?.name ?? "Not connected")
                                     Text("Visibility: \(youtubePreview.video.visibility.capitalized)")
                                         .font(.caption)
                                         .foregroundStyle(.secondary)
-                                    Text(youtubePreview.canonicalURL)
+                                    Text(youtubePreview.video.url)
                                         .font(.caption)
                                         .foregroundStyle(.secondary)
                                         .lineLimit(2)
@@ -336,39 +278,14 @@ private struct NewProjectView: View {
         .interactiveDismissDisabled(creatingCopy)
         .frame(width: 640)
         .frame(minHeight: 320, idealHeight: preferredHeight, maxHeight: preferredHeight, alignment: .topLeading)
-        .onChange(of: studio.settings.vertexConnected) { if !studio.settings.vertexConnected && source == .cloud { source = .videoFile; cloudImport = false } }
         .onChange(of: youtubeURL) {
-            if StudioModel.youtubeVideoID(from: trimmedYouTubeURL) != youtubePreview?.videoID {
-                youtubePreview = nil
-            }
+            youtubePreview = nil
             youtubeFetchError = nil
         }
         .alert(studio.errorTitle, isPresented: Binding(get: { studio.error != nil }, set: { if !$0 { studio.dismissError() } })) {
             Button("OK", role: .cancel) { studio.dismissError() }
         } message: {
             Text(studio.error ?? "")
-        }
-        .sheet(isPresented: $showingYouTubePicker, onDismiss: {
-            guard let project = openedYouTubeProject else { return }
-            openedYouTubeProject = nil
-            completeCreation(project, combine: false)
-        }) {
-            YouTubeBrowserView(studio: studio, onChooseVideo: { preview in
-                youtubePreview = preview
-                youtubeURL = preview.canonicalURL
-                youtubeFetchError = nil
-            }, onOpenProject: { project in
-                openedYouTubeProject = project
-            })
-        }
-        .sheet(isPresented: $showingCloudBrowser, onDismiss: {
-            guard let project = importedCloudProject else { return }
-            importedCloudProject = nil
-            completeCreation(project, combine: false)
-        }) {
-            CloudVideosView(studio: studio, selectConfiguredBucket: true) { project in
-                importedCloudProject = project
-            }
         }
         .sheet(isPresented: $showingAssetImport) {
             if let createdProject {
@@ -383,16 +300,6 @@ private struct NewProjectView: View {
                 )
             }
         }
-    }
-
-    private func browseYouTubeVideos() {
-        guard source == .youtube, !studio.busy, !fetchingYouTube else { return }
-        showingYouTubePicker = true
-    }
-
-    private func browseCloudVideos() {
-        guard source == .cloud, cloudImport, studio.settings.vertexConnected, !studio.busy else { return }
-        showingCloudBrowser = true
     }
 
     @ViewBuilder
@@ -425,16 +332,12 @@ private struct NewProjectView: View {
                 if sheet.isVisible { videoChooserFocused = true }
             }
             while let selected = await studio.pickLocalVideo(attachedTo: sheet), sheet.isVisible {
-                let choice = studio.videoImportChoice(selected, asCloud: source == .cloud)
+                let choice = studio.videoImportChoice(selected, asCloud: false)
                 switch choice {
                 case .smaller: continue
                 case .cancel: return
-                case .cloud:
-                    cloudImport = false
-                    source = .cloud
-                    videoRequiresCloud = (try? LocalVideoFilePolicy.exceedsMaximumSize(selected)) ?? false
-                case .reduce, .local:
-                    videoRequiresCloud = false
+                case .reduce, .local: break
+                case .cloud: return
                 }
                 smallerAICopy = choice == .reduce
                 videoURL = selected
@@ -456,15 +359,12 @@ private struct NewProjectView: View {
         if let createdProject { finished(createdProject); return }
         creatingCopy = source != .youtube && smallerAICopy
         switch source {
-        case .cloud:
-            guard let videoURL else { return }
-            if !studio.importVideo(at: videoURL, asCloud: true, smallerAICopy: smallerAICopy, cloudSizeApproved: videoRequiresCloud, completion: finished) { creatingCopy = false }
         case .videoFile:
             guard let videoURL else { return }
             if !studio.importVideo(at: videoURL, smallerAICopy: smallerAICopy, completion: finished) { creatingCopy = false }
         case .youtube:
             guard let youtubePreview else { return }
-            studio.openYouTubeVideo(youtubePreview.video, reuseExisting: false, privateRoute: true, completion: finished)
+            studio.openYouTubeVideo(youtubePreview.video, reuseExisting: false, completion: finished)
         }
     }
 
@@ -492,7 +392,6 @@ private struct NewProjectView: View {
         dismiss()
         DispatchQueue.main.async {
             openWindow(id: "project-editor", value: ProjectEditorWindowValue.preferredWindow(project.id, isPrivate: project.requiresLocalYouTubePlayback))
-            if chooseYouTubeCaptions { studio.youtubeDetailAction = "youtube-captions"; openWindow(id: "youtube-details") }
         }
     }
 
@@ -505,16 +404,8 @@ private struct NewProjectView: View {
         fetchingYouTube = true
         defer { fetchingYouTube = false }
         do {
-            let preview = try await YouTubeProjectPreviewFetcher.fetch(requestedURL, settings: studio.settings)
+            let preview = try await YouTubeProjectPreviewFetcher.fetch(requestedURL)
             guard requestedURL == trimmedYouTubeURL else { return }
-            let owner = YouTubeService.shared.privateConnection(preview.video.channelID, settings: studio.settings)
-            try preview.video.requireAvailable(allowPrivate: owner != nil)
-            if preview.video.visibility == "private" {
-                studio.openYouTubeVideo(preview.video, privateRoute: true) { project in
-                    if let project { completeCreation(project, combine: false) }
-                }
-                return
-            }
             youtubePreview = preview
             AccessibilityNotification.Announcement("Visibility: \(preview.video.visibility.capitalized)").post()
         } catch {
@@ -621,507 +512,6 @@ private struct GenerationProcessingAccessibility: ViewModifier {
                 .announcement: text,
                 .priority: NSAccessibilityPriorityLevel.medium.rawValue
             ])
-        }
-    }
-}
-
-private struct CloudVideosView: View {
-    @Environment(\.dismiss) private var dismiss
-    @Bindable var studio: StudioModel
-    let openEditor: (StudioProject) -> Void
-    @State private var selectConfiguredBucket: Bool
-    @State private var importing = false
-    @State private var signInTask: Task<Void, Never>?
-    @FocusState private var signInFocused: Bool
-
-    init(studio: StudioModel, selectConfiguredBucket: Bool = false, openEditor: @escaping (StudioProject) -> Void) {
-        self.studio = studio
-        self.openEditor = openEditor
-        _selectConfiguredBucket = State(initialValue: selectConfiguredBucket)
-    }
-
-    @AppStorage("cloudStorageFileView") private var fileView = "List"
-    @State private var projectID = ""
-    @State private var bucket = ""
-    @State private var videoID: String?
-    @State private var selectingVideos = false
-    @State private var search = ""
-    @State private var sort = Sort.name
-    @State private var permissions: CloudObjectPermissions?
-    @State private var permissionsFor: String?
-    @State private var pendingRename: StorageFileChoice?
-    @State private var pendingDelete: StorageFileChoice?
-    @State private var newName = ""
-    @State private var showingRename = false
-    @State private var showingDelete = false
-    @FocusState private var searching: Bool
-
-    private enum Sort: String, CaseIterable, Identifiable {
-        case name = "Name A–Z", reverseName = "Name Z–A", modified = "Recently Modified", size = "Largest First"
-        var id: Self { self }
-    }
-
-    private var projects: [CloudProjectChoice] {
-        let configured = studio.settings.vertexProject
-        if configured.isEmpty || studio.cloudProjects.contains(where: { $0.id == configured }) { return studio.cloudProjects }
-        return [CloudProjectChoice(id: configured, name: configured)] + studio.cloudProjects
-    }
-
-    private var buckets: [String] {
-        let configured = projectID == studio.settings.vertexProject ? [studio.settings.vertexBucket] : []
-        return Array(Set(studio.cloudBuckets + configured)).filter { !$0.isEmpty }.sorted()
-    }
-
-    private var videos: [StorageFileChoice] {
-        let query = search.trimmingCharacters(in: .whitespacesAndNewlines)
-        return studio.cloudFiles.filter { $0.video && (query.isEmpty || $0.name.localizedStandardContains(query)) }.sorted {
-            switch sort {
-            case .modified where $0.updated != $1.updated:
-                return ($0.updated ?? "") > ($1.updated ?? "")
-            case .size:
-                let a = Int64($0.size ?? "") ?? -1
-                let b = Int64($1.size ?? "") ?? -1
-                if a != b { return a > b }
-            default: break
-            }
-            let order = $0.name.localizedStandardCompare($1.name)
-            if order == .orderedSame { return $0.name < $1.name }
-            return order == (sort == .reverseName ? .orderedDescending : .orderedAscending)
-        }
-    }
-
-    @State private var listingMessage: String?
-
-    private var file: StorageFileChoice? { videos.first { $0.id == videoID } }
-    private var canBrowse: Bool { studio.settings.vertexConnected && !studio.busy }
-    private var canOpen: Bool {
-        canBrowse && file != nil && !bucket.isEmpty && !projectID.isEmpty
-    }
-    private var canRename: Bool { canBrowse && permissionsFor == permissionKey && permissions?.rename == true }
-    private var canDelete: Bool { canBrowse && permissionsFor == permissionKey && permissions?.delete == true }
-    private var permissionKey: String? {
-        guard studio.settings.vertexConnected, let file, file.projectOwned != true else { return nil }
-        return "\(studio.cloudPermissionsSession)/\(bucket)/\(file.name)#\(file.generation)"
-    }
-
-    var body: some View {
-        Group {
-            if studio.settings.vertexConnected { connectedBrowser }
-            else { signedOutBrowser }
-        }
-        .padding(20)
-        .frame(width: 850, height: 580)
-        .interactiveDismissDisabled(studio.busy)
-        .task(id: studio.settings.vertexConnected) {
-            if studio.settings.vertexConnected {
-                refreshProjects()
-            } else {
-                projectID = ""
-                bucket = ""
-                videoID = nil
-            }
-        }
-        .onDisappear { signInTask?.cancel() }
-        .alert(studio.errorTitle, isPresented: Binding(get: { studio.error != nil }, set: { if !$0 { studio.dismissError() } })) {
-            Button("OK", role: .cancel) { studio.dismissError() }
-        } message: { Text(studio.error ?? "") }
-    }
-
-    private var signedOutBrowser: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text("Open Cloud Videos").font(.title2.bold()).accessibilityHeading(.h1)
-            Text("Sign in to Google Cloud to browse your storage buckets.")
-            HStack {
-                Button("Sign in with Google", systemImage: "person.crop.circle.badge.plus", action: signInToCloud)
-                    .focused($signInFocused).disabled(signInTask != nil)
-                if signInTask != nil {
-                    Button("Cancel Sign-in", systemImage: "xmark.circle") { signInTask?.cancel() }
-                }
-                Button("Done", role: .cancel) { dismiss() }.keyboardShortcut(.cancelAction)
-            }
-            if signInTask != nil { ProgressView("Waiting for Google sign-in").controlSize(.small) }
-        }
-        .contextMenu {
-            Button("Sign in with Google", systemImage: "person.crop.circle.badge.plus", action: signInToCloud)
-                .disabled(signInTask != nil)
-            Button("Cancel Sign-in", systemImage: "xmark.circle") { signInTask?.cancel() }.disabled(signInTask == nil)
-            Button("Done", systemImage: "checkmark") { dismiss() }
-        }
-        .onAppear { signInFocused = true }
-    }
-
-    private func signInToCloud() {
-        guard signInTask == nil, !studio.settings.vertexConnected else { return }
-        signInTask = Task {
-            defer { signInTask = nil }
-            do {
-                try await YouTubeService.shared.signInToCloud()
-                studio.settings.vertexConnected = KeychainStore.hasVertexSignIn
-            } catch is CancellationError {
-            } catch { studio.error = error.localizedDescription }
-        }
-    }
-
-    private var connectedBrowser: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text("Open Cloud Videos").font(.title2.bold()).accessibilityHeading(.h1)
-            HStack {
-                Picker("Google Cloud project", selection: $projectID) {
-                    Text("Choose a project").tag("")
-                    ForEach(projects) { Text($0.label).tag($0.id) }
-                }
-                .disabled(!canBrowse)
-                Spacer()
-                Button("Refresh", systemImage: "arrow.clockwise", action: refresh).disabled(!canBrowse)
-                Button("Cancel", role: .cancel) {
-                    if studio.busy { studio.cancelCurrentOperation() }
-                    else { dismiss() }
-                }
-                .keyboardShortcut(.cancelAction)
-            }
-            Picker("Source bucket", selection: $bucket) {
-                Text("Choose a bucket").tag("")
-                ForEach(buckets, id: \.self) { Text($0).tag($0) }
-            }
-            .disabled(!canBrowse || projectID.isEmpty)
-            HStack {
-                TextField("Search videos", text: $search).focused($searching)
-                    .contextMenu { searchActions }
-                Picker("Sort by", selection: $sort) {
-                    ForEach(Sort.allCases) { Text($0.rawValue).tag($0) }
-                }
-            }
-            .disabled(!canBrowse || bucket.isEmpty)
-            Picker("Video layout", selection: $fileView) {
-                Text("List View").tag("List")
-                Text("Table View").tag("Table")
-            }
-            .pickerStyle(.segmented).fixedSize()
-            .disabled(!canBrowse || bucket.isEmpty)
-            .contextMenu { videoLayoutActions }
-
-            Group {
-                if fileView == "Table" {
-                    Table(videos, selection: $videoID) {
-                        TableColumnForEach(selectingVideos ? [0] : [], id: \.self) { _ in
-                            TableColumn("Select") { video in
-                                VideoBrowserRowCheckbox(title: video.filename, id: video.id, selection: $videoID)
-                            }.width(55)
-                        }
-                        TableColumn("Thumbnail") { videoThumbnail($0, width: 80, height: 45) }.width(90)
-                        TableColumn("Title") { videoTitle($0) }.width(min: 160, ideal: 220)
-                        TableColumn("Object path", value: \.name).width(min: 150, ideal: 240)
-                        TableColumn("Size", value: \.formattedSize).width(min: 60, ideal: 90)
-                        TableColumn("Modified") { Text($0.updated ?? "—") }
-                        TableColumn("Actions") { video in
-                            Menu("Actions", systemImage: "ellipsis.circle") { videoActions(for: video) }
-                                .accessibilityLabel("Actions for " + video.filename)
-                        }.width(106)
-                    }
-                } else {
-                    List(videos, selection: $videoID) { video in
-                        HStack(spacing: 12) {
-                            if selectingVideos {
-                                VideoBrowserRowCheckbox(title: video.filename, id: video.id, selection: $videoID)
-                            }
-                            videoThumbnail(video, width: 100, height: 60)
-                            VStack(alignment: .leading, spacing: 4) {
-                                videoTitle(video)
-                                Text(video.name).foregroundStyle(.secondary).lineLimit(1)
-                                Text(video.formattedSize).font(.caption)
-                            }
-                        }.tag(video.id)
-                    }
-                }
-            }
-            .frame(minHeight: 160, maxHeight: .infinity)
-            .accessibilityLabel(fileView == "Table" ? "Cloud videos table" : "Cloud videos list")
-            .overlay(alignment: .center) {
-                if let listingMessage { VideoBrowserLoadingIndicator(message: listingMessage) }
-            }
-            .contextMenu(forSelectionType: String.self) { selection in
-                videoActions(for: selection.count == 1 ? videos.first(where: { selection.contains($0.id) }) : nil)
-            } primaryAction: { selection in
-                guard !selectingVideos, selection.count == 1,
-                      let video = videos.first(where: { selection.contains($0.id) }) else { return }
-                importVideo(video)
-            }
-            .disabled(!canBrowse)
-
-            if let file {
-                VStack(alignment: .leading, spacing: 3) {
-                    InspectorInformationRow(label: "Cloud path", value: "gs://\(bucket)/\(file.name)")
-                    cloudStorageMetadataRows(size: file.size, type: file.contentType, storageClass: file.storageClass,
-                                             created: file.created, updated: file.updated)
-                    if let thumbnail = thumbnail(for: file) {
-                        Image(nsImage: thumbnail).resizable().scaledToFit().frame(width: 112, height: 64)
-                            .accessibilityLabel("Thumbnail for " + file.filename)
-                    } else if matchingPreview(for: file) == nil {
-                        Button("Load Thumbnail", systemImage: "photo") { loadThumbnail(file) }.disabled(!canBrowse)
-                    } else {
-                        Text("Thumbnail unavailable").foregroundStyle(.secondary)
-                    }
-                    if file.projectOwned == true { Text("Manage this project-owned video from its project.").foregroundStyle(.secondary) }
-                }
-                .font(.caption)
-                .accessibilityElement(children: .contain)
-                .accessibilityLabel("Selected video details")
-            }
-            if studio.busy && listingMessage == nil {
-                if importing && (studio.message.hasPrefix("Downloading video:") || studio.message.contains("AI copy")) {
-                    ProgressView(studio.message, value: studio.progress)
-                } else {
-                    ProgressView(studio.message)
-                }
-            } else if !studio.busy && !bucket.isEmpty {
-                Text(videos.isEmpty ? "No matching videos" : "\(videos.count) videos").foregroundStyle(.secondary)
-            }
-            if !projectID.isEmpty {
-                InspectorInformationRow(label: "Vertex AI project", value: projectID)
-                    .font(.caption)
-            }
-            HStack {
-                Menu("Actions", systemImage: "ellipsis.circle") {
-                    videoActions(for: file)
-                    Divider()
-                    searchActions
-                    Menu("Google Cloud project", systemImage: "cloud") {
-                        ForEach(projects) { project in
-                            Toggle(isOn: Binding(get: { projectID == project.id }, set: { if $0 { projectID = project.id } })) {
-                                Label(project.label, systemImage: "cloud")
-                            }
-                        }
-                    }
-                    .disabled(projects.isEmpty)
-                    Menu("Source bucket", systemImage: "cloud") {
-                        ForEach(buckets, id: \.self) { choice in
-                            Toggle(isOn: Binding(get: { bucket == choice }, set: { if $0 { bucket = choice } })) {
-                                Label(choice, systemImage: "cloud")
-                            }
-                        }
-                    }
-                    .disabled(buckets.isEmpty)
-                    Menu("Sort by", systemImage: "arrow.up.arrow.down") {
-                        ForEach(Sort.allCases) { choice in
-                            Toggle(isOn: Binding(get: { sort == choice }, set: { if $0 { sort = choice } })) {
-                                Label(choice.rawValue, systemImage: "arrow.up.arrow.down")
-                            }
-                        }
-                    }
-                    Menu("Video layout", systemImage: "rectangle.split.2x1") { videoLayoutActions }
-                }
-                .disabled(!canBrowse)
-                Button("Open in Editor", systemImage: "square.and.arrow.down", action: importVideo)
-                    .keyboardShortcut(.defaultAction).disabled(!canOpen)
-                Spacer()
-            }
-        }
-        .onChange(of: projectID) { refreshBuckets() }
-        .onChange(of: bucket) { refreshFiles() }
-        .onChange(of: search) { if file == nil { videoID = nil } }
-        .task(id: permissionKey) {
-            permissions = nil
-            permissionsFor = nil
-            guard let permissionKey, let file else { return }
-            let verified = await studio.verifyCloudPermissions(bucket: bucket, object: file.name, sourceProject: projectID)
-            guard !Task.isCancelled, self.permissionKey == permissionKey else { return }
-            permissions = verified
-            permissionsFor = permissionKey
-        }
-        .alert("Rename Video", isPresented: $showingRename) {
-            TextField("Video filename", text: $newName)
-            Button("Cancel", role: .cancel) { pendingRename = nil }
-            Button("Rename") {
-                if let pendingRename { manage("cloud-object-rename", file: pendingRename, extra: ["--new-name", newName]) }
-            }.disabled(newName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-        }
-        .alert("Delete Cloud Video?", isPresented: $showingDelete, presenting: pendingDelete) { target in
-            Button("Cancel", role: .cancel) { pendingDelete = nil }
-            Button("Delete Video", role: .destructive) { manage("cloud-object-delete", file: target) }
-        } message: { target in
-            Text("Delete gs://\(bucket)/\(target.name) from Cloud Storage?")
-        }
-    }
-
-    @ViewBuilder private var searchActions: some View {
-        Button("Search Videos", systemImage: "magnifyingglass") { searching = true }
-        Button("Clear Search", systemImage: "xmark.circle") { search = "" }.disabled(search.isEmpty)
-    }
-
-    @ViewBuilder private func videoActions(for target: StorageFileChoice?) -> some View {
-        Toggle(isOn: $selectingVideos) { Label("Select", systemImage: "checklist") }
-            .disabled(!canBrowse || videos.isEmpty)
-        if let target {
-            if (target.size.flatMap(Int64.init) ?? 0) > LocalVideoFilePolicy.maximumSizeBytes {
-                Button("Create Smaller AI Copy", systemImage: "film") { importVideo(target, smallerAICopy: true) }
-                    .disabled(!canImportVideo(target))
-            }
-            Button("Open in Editor", systemImage: "square.and.arrow.down") { importVideo(target) }
-                .disabled(!canImportVideo(target))
-            if thumbnail(for: target) == nil, matchingPreview(for: target) == nil {
-                Button("Load Thumbnail", systemImage: "photo") { loadThumbnail(target) }.disabled(!canBrowse)
-            }
-            if canRename, let file, target.id == file.id, target.generation == file.generation {
-                Button("Rename Video…", systemImage: "pencil") {
-                    pendingRename = file
-                    newName = file.filename
-                    showingRename = true
-                }
-            }
-            if canDelete, let file, target.id == file.id, target.generation == file.generation {
-                Button("Delete Video…", systemImage: "trash", role: .destructive) {
-                    pendingDelete = file
-                    showingDelete = true
-                }
-            }
-        } else {
-            Button("Open in Editor", systemImage: "square.and.arrow.down", action: importVideo).disabled(true)
-        }
-        Button("Refresh", systemImage: "arrow.clockwise", action: refresh).disabled(!canBrowse)
-    }
-
-    private func matchingPreview(for file: StorageFileChoice) -> StorageFilePreview? {
-        guard let preview = studio.cloudPreview, preview.bucket == bucket, preview.name == file.name,
-              preview.generation == file.generation else { return nil }
-        return preview
-    }
-
-    private func thumbnail(for file: StorageFileChoice) -> NSImage? {
-        guard let encoded = matchingPreview(for: file)?.thumbnail ?? file.thumbnail,
-              let data = Data(base64Encoded: encoded) else { return nil }
-        return NSImage(data: data)
-    }
-
-    private func loadThumbnail(_ file: StorageFileChoice) {
-        guard canBrowse, videos.contains(where: { $0.id == file.id && $0.generation == file.generation }) else { return }
-        videoID = file.id
-        studio.execute("cloud-preview", extra: arguments(file))
-    }
-
-    @ViewBuilder private var videoLayoutActions: some View {
-        ForEach(["List", "Table"], id: \.self) { choice in
-            Toggle(isOn: Binding(get: { fileView == choice }, set: { if $0 { fileView = choice } })) {
-                Label(choice + " View", systemImage: choice == "List" ? "list.bullet" : "tablecells")
-            }
-        }
-    }
-
-    private func videoTitle(_ video: StorageFileChoice) -> some View {
-        Text(video.filename).font(.headline).lineLimit(1)
-    }
-
-    @ViewBuilder private func videoThumbnail(_ video: StorageFileChoice, width: CGFloat, height: CGFloat) -> some View {
-        Group {
-            if let image = thumbnail(for: video) {
-                Image(nsImage: image).resizable().scaledToFit()
-            } else {
-                Image(systemName: "film").foregroundStyle(.secondary)
-            }
-        }
-        .frame(width: width, height: height)
-        .accessibilityHidden(true)
-    }
-
-    private func refresh() {
-        if projectID.isEmpty { refreshProjects() }
-        else if bucket.isEmpty { refreshBuckets() }
-        else { refreshFiles() }
-    }
-
-    private func refreshProjects() {
-        guard canBrowse else { return }
-        studio.cloudProjects = []
-        studio.cloudBuckets = []
-        studio.cloudFiles = []
-        videoID = nil
-        listingMessage = "Loading Cloud projects…"
-        studio.execute("cloud-projects") { _ in
-            listingMessage = nil
-            if projectID.isEmpty { projectID = studio.settings.vertexProject }
-        }
-    }
-
-    private func refreshBuckets() {
-        guard canBrowse else { return }
-        bucket = ""
-        videoID = nil
-        studio.cloudBuckets = []
-        studio.cloudFiles = []
-        guard !projectID.isEmpty else { return }
-        listingMessage = "Loading buckets…"
-        studio.execute("cloud-browse", extra: ["--source-project", projectID]) { _ in
-            listingMessage = nil
-            if selectConfiguredBucket, projectID == studio.settings.vertexProject {
-                selectConfiguredBucket = false
-                bucket = studio.settings.vertexBucket
-            }
-        }
-    }
-
-    private func refreshFiles() {
-        guard canBrowse else { return }
-        studio.cloudPreview = nil
-        studio.cloudFiles = []
-        videoID = nil
-        guard !bucket.isEmpty else { return }
-        listingMessage = "Loading videos…"
-        studio.execute("cloud-browse", extra: ["--source-project", projectID, "--source-bucket", bucket]) { _ in
-            listingMessage = nil
-        }
-    }
-
-    private func arguments(_ file: StorageFileChoice) -> [String] {
-        ["--source-project", projectID, "--source-bucket", bucket, "--name", file.name, "--source-generation", file.generation]
-    }
-
-    private func importVideo() {
-        guard canOpen, let file else { return }
-        importVideo(file)
-    }
-
-    private func canImportVideo(_ file: StorageFileChoice) -> Bool {
-        canBrowse && !bucket.isEmpty && !projectID.isEmpty
-            && (!selectingVideos || videoID == file.id)
-    }
-
-    private func importVideo(_ file: StorageFileChoice, smallerAICopy: Bool = false) {
-        guard canImportVideo(file),
-              videos.contains(where: { $0.id == file.id && $0.generation == file.generation }) else { return }
-        var reduce = smallerAICopy
-        let importLimit = studio.settings.aiProvider == "vertex" && studio.settings.vertexAuth == "signin"
-            ? LocalVideoFilePolicy.maximumCloudSizeBytes : LocalVideoFilePolicy.maximumSizeBytes
-        if !reduce, let size = file.size.flatMap(Int64.init), size > importLimit {
-            let alert = NSAlert()
-            alert.alertStyle = .warning
-            alert.messageText = "Video Is Too Large"
-            alert.informativeText = LocalVideoFilePolicy.analysisSizeWarning(size)
-            alert.addButton(withTitle: "Choose a Smaller Video")
-            alert.addButton(withTitle: "Create Smaller AI Copy")
-            alert.addButton(withTitle: "Cancel").keyEquivalent = "\u{1b}"
-            switch alert.runModal() {
-            case .alertFirstButtonReturn: videoID = nil; return
-            case .alertSecondButtonReturn: reduce = true
-            default: return
-            }
-        }
-        importing = true
-        studio.execute("cloud-import", extra: arguments(file) + ["--library", studio.settings.libraryPath] + (reduce ? ["--smaller-ai-copy"] : [])) { project in
-            importing = false
-            guard studio.error == nil, let project, project.cloudVideo != nil || project.analysisCopy != nil else { return }
-            dismiss()
-            openEditor(project)
-        }
-    }
-
-    private func manage(_ command: String, file: StorageFileChoice, extra: [String] = []) {
-        guard self.file?.id == file.id, self.file?.generation == file.generation,
-              command == "cloud-object-rename" ? canRename : canDelete else { return }
-        studio.execute(command, extra: arguments(file) + extra) { _ in
-            if studio.error == nil { refreshFiles() }
-            else {
-                permissions = nil
-                permissionsFor = nil
-            }
         }
     }
 }
@@ -1251,8 +641,7 @@ struct ContentView: View {
             },
             newProject: { studio.beginNewProject() },
             openProjectFolder: {
-                studio.openProject()
-                if let project = studio.selected { openEditor(project) }
+                if let project = studio.openProject() { openEditor(project) }
             },
             openEditor: openEditor,
             openNewWindow: openEditorNewWindow,
@@ -1300,15 +689,6 @@ struct ContentView: View {
         }
         .sheet(isPresented: studio.newProjectPresentation()) {
             NewProjectView(studio: studio)
-        }
-        .sheet(isPresented: $studio.isBrowsingCloudVideos) {
-            CloudVideosView(studio: studio, openEditor: openEditor)
-        }
-        .task(id: studio.cloudPermissionKey(for: studio.selected).map { "\(studio.cloudPermissionsSession)/\($0)" }) {
-            await studio.checkProjectCloudPermissions(studio.selected)
-        }
-        .onReceive(NotificationCenter.default.publisher(for: .vidiStudioCloudAccountDidChange)) { notification in
-            if notification.object as? StudioModel !== studio { studio.invalidateCloudPermissions() }
         }
         .onReceive(NotificationCenter.default.publisher(for: .vidiStudioImportedContentDidChange)) { notification in
             if notification.object as? StudioModel !== studio, !studio.busy { studio.reload() }
@@ -1568,7 +948,6 @@ struct ProjectEditorWindow: View {
                 AIServiceIssueBanner(studio: studio, showsProjectStatus: true)
                 ActiveExportProgressView()
                 DeletionProgressBanner()
-                CloudImportProgressBanner()
             }
         }
         .smoothPresentation()
@@ -1677,7 +1056,7 @@ struct ProjectEditorWindow: View {
             }
         }
         .sheet(isPresented: $studio.showingYouTubeDetails) {
-            if let project = studio.selected { ScrollView { YouTubeDetailsView(studio: studio, project: project, startWithCaptions: studio.youtubeDetailAction == "youtube-captions") } }
+            if let project = studio.selected { ScrollView { YouTubeDetailsView(studio: studio, project: project) } }
         }
         .onAppear {
             if !AppWindowLifetime.hasLibraryWindow { openWindow(id: "studio") }
@@ -1695,22 +1074,15 @@ struct ProjectEditorWindow: View {
                     studio.youtubeInspectorRefresh = studio.selectedID
                     youtubeInspectorExpanded = true
                     showInspector = true
-                } else { studio.youtubeDetailAction = action; studio.showingYouTubeDetails = true }
+                } else { studio.showingYouTubeDetails = true }
             }
             studio.refreshProjectIntegrity(for: projectID)
             openProjects.open(projectID, name: studio.selected?.name ?? "Project", folder: studio.selected?.folder, owner: windowOwner, actions: editorShortcutActions)
-        }
-        .task(id: studio.cloudPermissionKey(for: studio.selected).map { "\(studio.cloudPermissionsSession)/\($0)" }) {
-            await studio.checkProjectCloudPermissions(studio.selected)
-        }
-        .onReceive(NotificationCenter.default.publisher(for: .vidiStudioCloudAccountDidChange)) { notification in
-            if notification.object as? StudioModel !== studio { studio.invalidateCloudPermissions() }
         }
         .task(id: studio.selectedID) {
             guard let project = studio.selected, project.isYouTubeURLProject, let id = project.youtubeURL.flatMap(StudioModel.youtubeVideoID) else { youtubeOpeningIssue = nil; return }
             youtubeOpeningIssue = nil
             // Avoid an automatic second ownership check and write when opening a saved private project.
-            // Explicit metadata refresh still revalidates the connected account.
             if project.privateYouTubeChannel == nil, project.activeLocalYouTubePlaybackURL != nil {
                 youtubeOpening = false
                 return
@@ -1721,8 +1093,8 @@ struct ProjectEditorWindow: View {
             }
             youtubeOpening = true
             do {
-                let video = try await YouTubeService.shared.projectVideo(id, privateChannelID: project.privateYouTubeChannel, settings: studio.settings)
-                try video.requireAvailable(allowPrivate: project.privateYouTubeChannel != nil)
+                let video = try await YouTubeService.shared.video(id)
+                try video.requireAvailable()
                 guard !Task.isCancelled else { return }
                 studio.saveYouTubeMetadata(video, project: project)
             } catch {
@@ -1836,36 +1208,13 @@ struct ProcessingInspector: View {
         VStack(spacing: 0) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 12) {
-                    InspectorBillingUsage(account: BillingAccount.shared, settings: studio.settings,
-                                          googleCloudAnalysis: studio.usesSeparateGoogleCloud(for: studio.selected))
+                    InspectorBillingUsage(account: BillingAccount.shared, settings: studio.settings)
             if let project = studio.selected {
                 HStack(alignment: .top, spacing: 8) {
                     VStack(alignment: .leading, spacing: 10) {
                         LanguageResultControls(studio: studio, project: project, editorActions: editorActions)
                         InspectorAIProcessing(studio: studio, project: project, editorActions: editorActions)
                         ProjectVideoInformationView(project: project, editorActions: editorActions)
-                        if studio.showsCloudVideoActions(for: project) {
-                            InspectorSection("Cloud Storage") {
-                                if let cloud = project.cloudVideo {
-                                    if let image = project.thumbnails.lazy.compactMap({ path in
-                                        project.url(path).flatMap { NSImage(contentsOf: $0) }
-                                    }).first {
-                                        Image(nsImage: image).resizable().scaledToFit().frame(width: 112, height: 64)
-                                            .accessibilityLabel("Cloud video thumbnail")
-                                    }
-                                    let bucket = cloud["bucket"] ?? ""
-                                    let object = cloud["object"] ?? ""
-                                    InspectorInformationRow(label: "Filename", value: object.split(separator: "/").last.map(String.init) ?? object)
-                                    InspectorInformationRow(label: "Storage source", value: project.referencesCloudVideo ? "Existing bucket video" : "Project-owned video")
-                                    InspectorInformationRow(label: "Vertex AI project", value: cloud["project"] ?? "")
-                                    InspectorInformationRow(label: "Bucket", value: bucket)
-                                    InspectorInformationRow(label: "Cloud path", value: "gs://\(bucket)/\(object)")
-                                    cloudStorageMetadataRows(size: cloud["size"], type: cloud["contentType"], storageClass: cloud["storageClass"],
-                                                             created: cloud["created"], updated: cloud["updated"])
-                                }
-                                CloudVideoActions(studio: studio, project: project).disabled(studio.busy)
-                            }
-                        }
                         if ["descriptions", "ad-overview"].contains(editorActions.activeSection) {
                             InspectorSection("Audio Description") {
                                 InspectorInformationRow(label: "Total AD characters", value: (editorActions.activeSection == "ad-overview" ? project.overviewProject : project).descriptionCharacterCount.formatted())
@@ -2309,7 +1658,6 @@ private func cloudStorageDate(_ value: String) -> String {
 }
 
 private struct ProjectVideoInformationView: View {
-    let originalBucketPath: String?
     let project: StudioProject
     let editorActions: EditorShortcutActions
     let information: ProjectVideoInformation
@@ -2317,10 +1665,6 @@ private struct ProjectVideoInformationView: View {
     init(project: StudioProject, editorActions: EditorShortcutActions) {
         self.project = project
         self.editorActions = editorActions
-        originalBucketPath = project.originalCloudVideo.flatMap { record in
-            guard let bucket = record["bucket"], let name = record["object"] else { return nil }
-            return "gs://" + bucket + "/" + name
-        }
         information = ProjectVideoInformation(project: project)
     }
 
@@ -2363,7 +1707,6 @@ private struct ProjectVideoInformationView: View {
                     informationRow("Audio", information.audio)
                     informationRow("Container", information.container)
                     informationRow("Source Size", information.sourceFileSize)
-                    if let originalBucketPath { informationRow("Original bucket object", originalBucketPath) }
                 }
                 .font(.caption)
                 .accessibilityElement(children: .contain)
@@ -4409,7 +3752,6 @@ struct ProjectEditor: View {
         case "import-descriptions": importScope = .descriptions
         case "import-original-audio": importScope = .originalAudio
         case "remove-original-audio": studio.removeYouTubeOriginalAudio(project)
-        case "youtube-project-open-studio": studio.openProjectInYouTubeStudio(project)
         case "use-youtube-player": studio.selectYouTubePlayer(project, embedded: true)
         case "play-original-video", "play-smaller-ai-copy":
             let useCopy = action == "play-smaller-ai-copy"
@@ -4430,7 +3772,6 @@ struct ProjectEditor: View {
         case "choose-playback-video": studio.chooseYouTubePlaybackVideo(project)
         case "remove-playback-video": studio.removeYouTubePlaybackVideo(project)
         case "import-ad-audio": importScope = .adAudio
-        case "cloud-open", "cloud-upload", "cloud-remove", "cloud-rename": studio.cloudAction(action, project: project)
         case "rename-project": renameProject()
         case "trash-project": trashProject()
         case "delete-project": trashProject()

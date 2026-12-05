@@ -268,7 +268,7 @@ final class EditorShortcutActions {
         if action.hasPrefix("segment-one-") { return segmentEditMode && rowCommandVisible(action, kind: selectedSegmentKind) && (action != "segment-one-preview-stop" || selectedSegmentPreviewing) }
         if action.hasPrefix("summary-") { return activeSection == "summary" }
         switch action {
-        case "analyze", "youtube-browser": return false // These commands belong to All Projects.
+        case "analyze": return false // These commands belong to All Projects.
         case "transcribe", "import-transcript", "delete-transcript": return activeSection == "transcript"
         case "generate-summary", "import-summary", "delete-summary": return activeSection == "summary"
         case "generate-ad-cues", "import-descriptions", "delete-descriptions": return activeSection == "descriptions"
@@ -283,14 +283,13 @@ final class EditorShortcutActions {
             return ["transcript", "descriptions", "ad-transcript"].contains(activeSection)
         case "copy-to", "segment-edit-mode": return ["transcript", "summary", "descriptions", "ad-transcript"].contains(activeSection)
         case "delete-current": return ["transcript", "summary", "descriptions"].contains(activeSection)
-        case "youtube-captions": return youtubeProject && activeSection == "transcript"
-        case "youtube-details", "youtube-refresh", "youtube-project-open-studio": return youtubeProject
         case "import-original-audio": return youtubeProject
         case "remove-original-audio": return youtubeProject && resultProject?.originalAudio != nil
         case "open-original-video-file", "reveal-original-video-file": return resultProject.flatMap { ProjectVideoFile.original.path(in: $0) } != nil
         case "open-ai-copy-file", "reveal-ai-copy-file": return resultProject.flatMap { ProjectVideoFile.analysisCopy.path(in: $0) } != nil
         case "play-original-video", "play-smaller-ai-copy": return !youtubeProject && resultProject?.analysisCopy != nil
         case "regenerate-ai-copy": return resultProject?.showsAnalysisCopyAction == true
+        case "youtube-details", "youtube-refresh": return youtubeProject
         case "use-youtube-player", "use-local-video-player": return youtubeProject && offersYouTubePlayerChoice
         case "choose-playback-video": return youtubeProject
         case "remove-playback-video": return youtubeProject && resultProject?.youtubePlaybackVideo != nil
@@ -342,18 +341,18 @@ final class EditorShortcutActions {
     func run(_ action: String) {
         guard canRun(action) else { return }
         if action == "copy-to" { copyHandler?(false); return }
-        if ["youtube-details", "youtube-refresh", "youtube-captions"].contains(action) { youtubeHandler?(action); return }
+        if ["youtube-details", "youtube-refresh"].contains(action) { youtubeHandler?(action); return }
         handler?(action)
     }
 
     func canRun(_ action: String) -> Bool {
+        if ["youtube-details", "youtube-refresh"].contains(action) { return youtubeProject && available && youtubeHandler != nil }
         if action == "focus-search" { return searchAvailable && handler != nil }
         if action == "clear-search" { return searchAvailable && handler != nil && hasSearchText }
         guard available, handler != nil, isCommandVisible(action) else { return false }
         if ["play", "stop", "back", "forward", "jump-to-time", "fullscreen", "narration",
             "caption-cycle", "caption-off", "caption-transcript", "caption-ad-transcript"].contains(action),
            playerUnavailable || (drivesYouTubePlayer && !ConnectivityService.shared.available(.youtube)) { return false }
-        if ["youtube-details", "youtube-refresh", "youtube-captions"].contains(action) { return youtubeHandler != nil }
         if action.hasPrefix("segment-one-") {
             guard segmentEditMode, selectedSegmentCount == 1, let kind = selectedSegmentKind else { return false }
             return canRunRowCommand(action, kind: kind, hasAudio: selectedSegmentHasAudio, audioReady: selectedSegmentAudioReady, isPreviewing: selectedSegmentPreviewing)
@@ -373,7 +372,6 @@ final class EditorShortcutActions {
         case "language-results", "rename-project", "trash-project", "import-assets", "import-transcript", "import-summary", "import-descriptions", "import-ad-audio": return true
         case "import-original-audio": return canImportOriginalAudio
         case "remove-original-audio": return canChangePlaybackVideo
-        case "youtube-project-open-studio": return resultProject?.connectedYouTubeStudioURL != nil
         case "choose-playback-video": return canChoosePlaybackVideo
         case "remove-playback-video": return canChangePlaybackVideo
         case "play-original-video": return resultProject.flatMap { ProjectVideoFile.original.url(in: $0) } != nil
@@ -544,21 +542,10 @@ struct StudioShortcut: Identifiable {
         default: return "arrow.clockwise"
         }
     }
-    static let youtubeBrowser: StudioShortcut = .init(id: "youtube-browser", title: "My YouTube Videos…", key: "y", modifiers: [.command, .option], spoken: "Command + Option + Y", group: "YouTube")
-
     static let youtube: [StudioShortcut] = [
-        youtubeBrowser,
-        .init(id: "youtube-accounts", title: "YouTube Accounts…", key: "y", modifiers: [.command, .option, .shift], spoken: "Command + Option + Shift + Y", group: "YouTube"),
-        .init(id: "youtube-open-editor", title: "Open in Editor", key: .return, modifiers: [.command], spoken: "Command + Return", group: "YouTube"),
         .init(id: "youtube-open-browser", title: "Open in YouTube", key: .return, modifiers: [.command, .shift], spoken: "Command + Shift + Return", group: "YouTube"),
-        .init(id: "youtube-refresh-list", title: "Refresh Videos", key: "r", modifiers: [.command], spoken: "Command + R", group: "YouTube"),
-        .init(id: "youtube-load-videos", title: "Load More Videos", key: "l", modifiers: [.command, .option], spoken: "Command + Option + L", group: "YouTube"),
-        .init(id: "youtube-load-playlists", title: "Load More Playlists", key: "l", modifiers: [.command, .option, .shift], spoken: "Command + Option + Shift + L", group: "YouTube")
     ]
-    static let cloudBrowser: StudioShortcut = .init(id: "open-cloud-videos", title: "Open Cloud Videos…", key: "g", modifiers: [.command, .option], spoken: "Command + Option + G", group: "Cloud Storage")
-
     static let editor: [StudioShortcut] = [
-        cloudBrowser,
         .init(id: "focus-search", title: "Search Project…", key: "f", modifiers: .command, spoken: "Command + F", group: "Search"),
         .init(id: "export", title: "Export…", key: "e", modifiers: [.command, .shift], spoken: "Command + Shift + E", group: "File"),
         .init(id: "preview", title: "Show or Hide Preview", key: "v", modifiers: [.command, .shift], spoken: "Command + Shift + V", group: "Playback"),
@@ -613,7 +600,6 @@ struct StudioShortcut: Identifiable {
 }
 struct StudioCommands: Commands {
     let studio: StudioModel
-    @FocusedValue(\.youtubeBrowser) private var youtubeBrowser
     @FocusedValue(\.projectBrowser) private var browser
     @FocusedValue(\.editorShortcuts) private var editor
     @FocusedValue(\.allProjects) private var allProjects
@@ -686,21 +672,17 @@ struct StudioCommands: Commands {
          .disabled(editor?.canRun("saved-results") != true)
     }
 
-    private var youtubeMenusVisible: Bool { allProjects != nil || editor?.youtubeProject == true || youtubeBrowser != nil }
+    private var youtubeMenusVisible: Bool { allProjects != nil || editor?.youtubeProject == true }
 
     var body: some Commands {
         CommandGroup(after: .newItem) {
-            if allProjects != nil {
-                Button("My YouTube Videos…", systemImage: "play.rectangle") { studio.runYouTube("youtube-browser"); openWindow(id: "youtube-browser") }.keyboardShortcut("y", modifiers: [.command, .option]).disabled(studio.busy)
-            }
-            Divider()
-            Button("Open Project Folder…", systemImage: "folder") { studio.openProject() }.keyboardShortcut("o", modifiers: [.command, .shift]).disabled(studio.busy)
             if let allProjects {
                 Button("Open in New Window", systemImage: "macwindow.badge.plus") { allProjects.run("open-gallery-window") }
                     .disabled(!allProjects.canRun("open-gallery-window"))
+                Divider()
             }
-            if youtubeMenusVisible && (youtubeBrowser != nil || browser?.canRun("youtube-open-browser") == true) {
-                Button("Open in YouTube", systemImage: "arrow.up.right.square") { if youtubeBrowser != nil { youtubeBrowser?.run("youtube-open-browser") } else { browser?.run("youtube-open-browser") } }.keyboardShortcut(.return, modifiers: [.command, .shift]).disabled(youtubeBrowser != nil ? youtubeBrowser?.canRun("youtube-open-browser") != true : browser?.canRun("youtube-open-browser") != true)
+            if youtubeMenusVisible && browser?.canRun("youtube-open-browser") == true {
+                Button("Open in YouTube", systemImage: "arrow.up.right.square") { browser?.run("youtube-open-browser") }.keyboardShortcut(.return, modifiers: [.command, .shift])
             }
             Divider()
             Button("Export…", systemImage: "square.and.arrow.up") {
@@ -740,7 +722,6 @@ struct StudioCommands: Commands {
                     Button("All Projects", systemImage: allProjects.sourceFilter.wrappedValue == .all ? "checkmark" : "square.stack") { allProjects.run("projects-source-all") }
                     Button("Local Videos", systemImage: allProjects.sourceFilter.wrappedValue == .local ? "checkmark" : "film") { allProjects.run("projects-source-local") }
                     Button("YouTube Videos", systemImage: allProjects.sourceFilter.wrappedValue == .youtube ? "checkmark" : "play.rectangle") { allProjects.run("projects-source-youtube") }
-                    Button("Cloud Storage Videos", systemImage: allProjects.sourceFilter.wrappedValue == .cloud ? "checkmark" : "cloud") { allProjects.run("projects-source-cloud") }
                 }
                 libraryLanguageMenu()
                 libraryAIProviderMenu()
@@ -1008,22 +989,6 @@ struct StudioCommands: Commands {
             }
         }
         CommandMenu("Project") {
-            if let cloudProject = allProjects?.project ?? editor?.resultProject, studio.showsCloudVideoActions(for: cloudProject) {
-                Menu("Cloud Storage", systemImage: "cloud") {
-                    if cloudProject.cloudVideo == nil && cloudProject.originalCloudVideo != nil {
-                        Button("Upload Video to Cloud Storage…", systemImage: "icloud.and.arrow.up") { runProject("cloud-upload") }.disabled(!canRunProject("cloud-upload"))
-                    }
-                    if cloudProject.cloudVideo != nil {
-                        Button("Open Video in Google Cloud Console", systemImage: "arrow.up.right.square") { runProject("cloud-open") }.disabled(!canRunProject("cloud-open"))
-                    }
-                    if allowsCloudMutation("cloud-rename") {
-                        Button("Rename Cloud Video…", systemImage: "pencil") { runProject("cloud-rename") }.disabled(!canRunProject("cloud-rename"))
-                    }
-                    if allowsCloudMutation("cloud-remove") {
-                        Button("Remove Cloud Video…", systemImage: "icloud.slash") { runProject("cloud-remove") }.disabled(!canRunProject("cloud-remove"))
-                    }
-                }
-            }
             if let allProjects {
                 Button("Open Selected Project", systemImage: "macwindow") { allProjects.run("open-selected-project") }
                     .disabled(!allProjects.canRun("open-selected-project"))
@@ -1127,9 +1092,6 @@ struct StudioCommands: Commands {
                     Menu("YouTube", systemImage: "play.rectangle") {
                         Button("Video Details…", systemImage: "info.circle") { editor?.run("youtube-details") }.disabled(editor?.canRun("youtube-details") != true)
                         Button("Refresh YouTube Details", systemImage: "arrow.clockwise") { editor?.run("youtube-refresh") }.disabled(editor?.canRun("youtube-refresh") != true)
-                        if editor?.isCommandVisible("youtube-captions") == true {
-                            Button("Import YouTube Captions…", systemImage: "captions.bubble") { editor?.run("youtube-captions") }.disabled(editor?.canRun("youtube-captions") != true)
-                        }
                     }
                 }
                 if editor?.isCommandVisible("synthesize-tts") == true {
@@ -1221,42 +1183,6 @@ struct StudioCommands: Commands {
                     .disabled(browser?.canRun("trash-project") != true)
             }
         }
-        if youtubeMenusVisible {
-            CommandMenu("YouTube") {
-                if allProjects != nil {
-                Button("My YouTube Videos…", systemImage: "play.rectangle") { studio.runYouTube("youtube-browser"); openWindow(id: "youtube-browser") }.keyboardShortcut("y", modifiers: [.command, .option]).disabled(studio.busy)
-                }
-                Button("YouTube Accounts…", systemImage: "person.crop.circle") { youtubeBrowser?.run("youtube-accounts"); if youtubeBrowser == nil { SettingsSectionRequest.request("YouTube Accounts"); openSettings() } }
-                    .keyboardShortcut("y", modifiers: [.command, .option, .shift])
-                if allProjects == nil {
-                Divider()
-                Button("List View", systemImage: youtubeBrowser?.layout == "list" ? "checkmark" : "list.bullet") { youtubeBrowser?.run("youtube-list") }.disabled(youtubeBrowser == nil)
-                Button("Table View", systemImage: youtubeBrowser?.layout == "table" ? "checkmark" : "tablecells") { youtubeBrowser?.run("youtube-table") }.disabled(youtubeBrowser == nil)
-                Divider()
-                Button(youtubeBrowser?.openTitle ?? "Open in Editor", systemImage: "pencil") { youtubeBrowser?.run("youtube-open-editor") }.keyboardShortcut(.return, modifiers: [.command]).disabled(youtubeBrowser?.canRun("youtube-open-editor") != true)
-                if youtubeBrowser?.openTitle == "Choose Video" {
-                    Button("Open in Editor", systemImage: "square.and.arrow.down") { youtubeBrowser?.run("youtube-open-direct") }
-                        .disabled(youtubeBrowser?.canRun("youtube-open-direct") != true)
-                }
-                }
-                if youtubeBrowser != nil || browser?.canRun("youtube-open-browser") == true {
-                    Button("Open in YouTube", systemImage: "arrow.up.right.square") { if youtubeBrowser != nil { youtubeBrowser?.run("youtube-open-browser") } else { browser?.run("youtube-open-browser") } }.keyboardShortcut(.return, modifiers: [.command, .shift]).disabled(youtubeBrowser != nil ? youtubeBrowser?.canRun("youtube-open-browser") != true : browser?.canRun("youtube-open-browser") != true)
-                }
-                if youtubeBrowser != nil {
-                    Button("Open in YouTube Studio", systemImage: "pencil") { youtubeBrowser?.run("youtube-open-studio") }
-                        .disabled(youtubeBrowser?.canRun("youtube-open-studio") != true)
-                } else if editor?.youtubeProject == true {
-                    Button("Open in YouTube Studio", systemImage: "pencil") { editor?.run("youtube-project-open-studio") }
-                        .disabled(editor?.canRun("youtube-project-open-studio") != true)
-                }
-                if allProjects == nil {
-                Divider()
-                Button("Refresh Videos", systemImage: "arrow.clockwise") { youtubeBrowser?.run("youtube-refresh-list") }.keyboardShortcut("r", modifiers: [.command]).disabled(youtubeBrowser?.canRun("youtube-refresh-list") != true)
-                Button("Load More Videos", systemImage: "plus") { youtubeBrowser?.run("youtube-load-videos") }.keyboardShortcut("l", modifiers: [.command, .option]).disabled(youtubeBrowser?.canRun("youtube-load-videos") != true)
-                Button("Load More Playlists", systemImage: "plus") { youtubeBrowser?.run("youtube-load-playlists") }.keyboardShortcut("l", modifiers: [.command, .option, .shift]).disabled(youtubeBrowser?.canRun("youtube-load-playlists") != true)
-                }
-            }
-        }
         CommandGroup(replacing: .help) {
             Button("VidiStudio Help", systemImage: "questionmark.circle") { StudioHelp.open() }.keyboardShortcut("/", modifiers: [.command, .option])
             Button("VidiStudio Website", systemImage: "arrow.up.right.square") { StudioHelp.openWebsite() }
@@ -1307,7 +1233,6 @@ struct ShortcutReferenceView: View {
         case segmentEditing = "Segment Editing"
         case generationAndNarration = "Generation and Narration"
         case importAndExport = "Import and Export"
-        case youtubeBrowser = "YouTube Browser"
     }
 
     private static let searchHint = "Type an action name or press a shortcut."
@@ -1372,8 +1297,7 @@ struct ShortcutReferenceView: View {
     }
 
     private static let entries: [Category: [Entry]] = [
-        .projectsAndWindows: [Entry("New Project", "Command + N")]
-            + catalogRows([StudioShortcut.cloudBrowser, StudioShortcut.youtubeBrowser])
+        .projectsAndWindows: [Entry("New Project", "Command + N")] + catalogRows(StudioShortcut.youtube)
             + [
                 Entry("Open Project Folder", "Command + Shift + O"),
                 Entry("Rename Selected Project", "Return (All Projects)"),
@@ -1410,7 +1334,6 @@ struct ShortcutReferenceView: View {
             Entry("Import Summary…", "Command + Option + M"),
             Entry("Import Descriptions…", "Command + Option + D")
         ] + editorRows(groups: ["File"]),
-        .youtubeBrowser: catalogRows(StudioShortcut.youtube.filter { $0.id != "youtube-browser" })
     ]
 
     private var query: String { searchQuery.trimmingCharacters(in: .whitespacesAndNewlines) }

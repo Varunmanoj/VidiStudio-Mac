@@ -11,7 +11,7 @@ with tempfile.TemporaryDirectory(prefix='vidi-errors-') as folder:
     model = (ROOT/'VidiStudio/StudioModel.swift').read_text()
     banner = model[model.index('struct AIServiceIssue:'):model.index('\nstruct NarrationFailureReport:')]
     (root/'Issue.swift').write_text(source + '\n' + connection + '\n' + banner +
-        '\nstruct YouTubeVideo { static let privateVideoMessage = "Private YouTube videos are not supported."; static let privateAnalysisMessage = "Private YouTube video analysis is not supported."; static let privateRefreshSignInMessage = "Sign in to the owning channel in YouTube Accounts on this device to refresh this private video." }\n')
+        '\nstruct YouTubeVideo { static let privateVideoMessage = "Private YouTube videos are not supported."; static let privateAnalysisMessage = "Private YouTube video analysis is not supported."; static let privateRefreshMessage = "YouTube details are unavailable while this video is private or inaccessible. Saved details were kept." }\n')
     (root/'main.swift').write_text('''
 import Foundation
 let diagnostic = "400 Invalid enum value standard, key=private-test-key"
@@ -41,7 +41,7 @@ for kind in ["private-youtube-video", "youtube-video-access"] {
     precondition(AIServiceIssue.detect(denied, connection: .googleSignIn, failureKind: kind) == nil)
 }
 let refresh = UserFacingIssue.forEngine(command: "update-youtube-metadata", technicalDetails: YouTubeVideo.privateVideoMessage)
-precondition(refresh == .privateYouTubeRefreshSignIn && refresh.title == "YouTube Sign-In Required" && refresh.message == YouTubeVideo.privateRefreshSignInMessage)
+precondition(refresh == .privateYouTubeRefresh && refresh.title == "YouTube Details Could Not Be Refreshed" && refresh.message == YouTubeVideo.privateRefreshMessage)
 let disabled = "The Vertex AI API is not enabled for Google Cloud project 123456789. Enable aiplatform.googleapis.com in that project in Google Cloud Console, wait a few minutes, then use Test Connection in Settings > AI."
 for command in ["vertex-check", "generate-summary", "transcribe"] {
     let issue = UserFacingIssue.forEngine(command: command, technicalDetails: disabled, connection: .googleSignIn)
@@ -104,7 +104,7 @@ foreach (var command in new[] { "transcribe", "generate-summary", "generate-ad-c
     if (!inaccessible.IsMediaAccessFailure || inaccessible.IssueTitle != privateVideo.IssueTitle || !inaccessible.Message.EndsWith(privateVideo.Message)) throw new Exception("Inaccessible YouTube guidance missing");
 }
 var refresh = new ProcessingException(YouTubeVideo.PrivateVideoMessage, command: "update-youtube-metadata");
-if (refresh.IssueTitle != "YouTube Details Could Not Be Refreshed" || refresh.Message != YouTubeVideo.PrivateRefreshSignInMessage) throw new Exception("Private metadata sign-in guidance missing");
+if (refresh.IssueTitle != "YouTube Details Could Not Be Refreshed" || refresh.Message != YouTubeVideo.PrivateRefreshMessage) throw new Exception("Private metadata refresh guidance missing");
 const string disabled = "The Vertex AI API is not enabled for Google Cloud project 123456789. Enable aiplatform.googleapis.com in that project in Google Cloud Console, wait a few minutes, then use Test Connection in Settings > AI.";
 foreach (var command in new[] { "vertex-check", "generate-summary", "transcribe" }) {
     var issue = new ProcessingException(disabled, command: command, connection: AiConnection.GoogleSignIn);
@@ -119,7 +119,7 @@ if (!bucket.IsMediaAccessFailure || bucket.IssueTitle != "Vertex AI Needs Video 
 Console.WriteLine("Windows error presentation: generic off, diagnostic on, credential redacted");
 namespace Vidi_Studio_Windows.Services {
     internal enum AiConnection { Developer, GoogleSignIn, Express }
-    internal static class YouTubeVideo { internal const string PrivateVideoMessage = "Private YouTube videos are not supported."; internal const string PrivateAnalysisMessage = "Private YouTube video analysis is not supported."; internal const string PrivateRefreshSignInMessage = "Sign in to the owning channel in YouTube Accounts on this device to refresh this private video."; }
+    internal static class YouTubeVideo { internal const string PrivateVideoMessage = "Private YouTube videos are not supported."; internal const string PrivateAnalysisMessage = "Private YouTube video analysis is not supported."; internal const string PrivateRefreshMessage = "YouTube details are unavailable while this video is private or inaccessible. Saved details were kept."; }
     public static class SpeechService { public static string FriendlyMessage(string text) => text; }
 }
 ''')

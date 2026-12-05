@@ -168,11 +168,6 @@ struct ImportExistingAssetsView: View {
     var onFinished: ((StudioProject?) -> Void)? = nil
 
     @State private var selection: ImportAssetSelection
-    @State private var choosingYouTubeCaptions = false
-    @State private var captionInput: URL?
-    @State private var captionSource: String?
-    @State private var captionFiles: [URL] = []
-    @State private var importStarted = false
     @State private var timingRequest: ImportTimingRequest?
     @State private var pendingCombine = false
     @State private var localError: String?
@@ -233,14 +228,6 @@ struct ImportExistingAssetsView: View {
                 Section("Text assets") {
                     if scope == .all || scope == .transcript {
                         assetRow(.transcript, url: $selection.transcript, timing: selection.transcriptTiming)
-                        if project.isYouTubeURLProject {
-                            Button("Download YouTube Captions…", systemImage: "captions.bubble") { choosingYouTubeCaptions = true }
-                                .disabled(studio.busy)
-                                .help("Choose an authorized YouTube caption track as the transcript to import")
-                            if let captionSource, selection.transcript == captionInput {
-                                Text(captionSource).font(.caption).foregroundStyle(.secondary)
-                            }
-                        }
                     }
                     if scope == .all || scope == .summary {
                         assetRow(.summary, url: $selection.summary, timing: nil)
@@ -304,26 +291,6 @@ struct ImportExistingAssetsView: View {
             .padding(20)
         }
         .frame(width: 680, height: max(360, min(620, (NSScreen.main?.visibleFrame.height ?? 720) - 100)))
-        .sheet(isPresented: $choosingYouTubeCaptions) {
-            YouTubeCaptionDownloadView(project: project) { data, caption in
-                do {
-                    guard let videoID = project.youtubeURL.flatMap(StudioModel.youtubeVideoID) else { return }
-                    let input = try studio.temporaryYouTubeFile(data, extension: "srt")
-                    captionFiles.append(input)
-                    let value = ["videoID": videoID, "trackID": caption.id, "language": caption.language, "name": caption.name, "trackKind": caption.kind]
-                    let provenance = try studio.temporaryYouTubeFile(JSONSerialization.data(withJSONObject: value), extension: "json")
-                    captionFiles.append(provenance)
-                    captionInput = input
-                    selection.transcript = input
-                    selection.transcriptTiming = nil
-                    selection.transcriptCaptionProvenance = provenance
-                    captionSource = "YouTube captions · \(Locale.current.localizedString(forIdentifier: caption.language) ?? caption.language) · \(caption.kind == "ASR" ? "Automatic" : "Standard")"
-                } catch { localError = error.localizedDescription }
-            }
-        }
-        .onDisappear {
-            if !importStarted { for file in captionFiles { try? FileManager.default.removeItem(at: file) } }
-        }
         .sheet(item: $timingRequest) { request in
             TXTImportTimingView(
                 fileURL: request.url,
@@ -343,7 +310,6 @@ struct ImportExistingAssetsView: View {
         } message: { Text(studio.error ?? "") }
         .onChange(of: selection.transcript) { _, url in
             selection.transcriptTiming = nil
-            if url != captionInput { selection.transcriptCaptionProvenance = nil; captionSource = nil }
             if let url, url.pathExtension.lowercased() == "txt" { requestTiming(kind: .transcript, url: url) }
         }
         .onChange(of: selection.adTranscript) { _, url in
@@ -440,11 +406,8 @@ struct ImportExistingAssetsView: View {
         } else {
             playbackVideoArguments = nil
         }
-        importStarted = true
-        let temporaryFiles = captionFiles
         studio.importAssets(selection, into: project, combine: combine, replaceExisting: !replacementNames.isEmpty,
                             playbackVideoArguments: playbackVideoArguments) { result in
-            for file in temporaryFiles { try? FileManager.default.removeItem(at: file) }
             if let result { onFinished?(result) }
         }
         dismiss()

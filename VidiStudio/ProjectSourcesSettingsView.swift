@@ -60,7 +60,7 @@ struct ProjectSourcesSettingsView: View {
                 if project.isYouTubeURLProject {
                     Section {
                         VStack(alignment: .leading, spacing: 8) {
-                            Button("YouTube Details & Captions…", systemImage: "captions.bubble") { youtubeDetails = true }
+                            Button("YouTube Details…", systemImage: "info.circle") { youtubeDetails = true }
                             YouTubeProjectLinkButtons(studio: model, project: project)
                         }.disabled(model.busy)
                     } header: { Text("YouTube video").accessibilityAddTraits(.isHeader).accessibilityHeading(.h2) }
@@ -128,7 +128,7 @@ struct ProjectSourcesSettingsView: View {
             } }
         }
         .sheet(isPresented: $youtubeDetails) {
-            if let project { ScrollView { YouTubeDetailsView(studio: model, project: project, startWithCaptions: true) } }
+            if let project { ScrollView { YouTubeDetailsView(studio: model, project: project) } }
         }
         .sheet(isPresented: Binding(get: { !model.importReports.isEmpty && importScope == nil }, set: { if !$0 { model.clearImportReports() } })) {
             ImportReportSheet(reports: model.importReports, canEditTranscriptTimings: !(project?.transcript.isEmpty ?? true), showsReviewActions: false,

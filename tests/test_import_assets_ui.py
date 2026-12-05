@@ -138,7 +138,7 @@ class ImportAssetsUI(unittest.TestCase):
         self.assertIn('aiServiceIssue = aiIssue', MODEL)
         self.assertIn('return !readyAIConnections.isEmpty && ConnectivityService.shared.available(.gemini)', MODEL)
         self.assertIn('case .googleSignIn: settings.vertexConnected', MODEL)
-        self.assertIn('case .express: KeychainStore.vertex.containsValue()', MODEL)
+        self.assertNotIn('case .express: KeychainStore.vertex.containsValue()', MODEL)
         self.assertIn('guard authorizeAIConnection(for: command, project: target)', MODEL)
         self.assertIn('alert.addButton(withTitle: "Switch and Continue")', MODEL)
         self.assertIn('fitsCloud && canUploadCloudVideo', MODEL)

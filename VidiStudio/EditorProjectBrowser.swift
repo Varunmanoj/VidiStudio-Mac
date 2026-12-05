@@ -116,7 +116,6 @@ struct EditorProjectBrowser: View {
             if let url = project.youtubeWatchURL { Link("Open in YouTube", destination: url) }
             Button("Open in New Window", systemImage: "macwindow.badge.plus") { openNewWindow(project) }
                 .accessibilityIdentifier("open-editor-window")
-            CloudVideoActions(studio: studio, project: project).disabled(busy)
             Button("Open Project Settings…", systemImage: "gearshape") { openSettings(project) }.disabled(busy || project.integrityPlaceholder == true)
             Divider()
             Button("Remove from List", systemImage: "minus.circle") { removeFromList(project) }
