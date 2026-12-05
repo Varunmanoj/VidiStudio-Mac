@@ -475,8 +475,8 @@ enum ProjectIntegrityAuditor {
                 severity: .warning,
                 title: "Exports are missing",
                 detail: "\(missingExports.count) of \(exportPaths.count) exported file\(exportPaths.count == 1 ? "" : "s") \(missingExports.count == 1 ? "is" : "are") missing or empty.",
-                impact: "The project still lists these exports, but they cannot be opened or shared until they are recreated.",
-                recovery: "Use Export to recreate the missing files.",
+                impact: "The project keeps these export entries while their files are unavailable.",
+                recovery: "Restore the files to the listed paths, or use Export to recreate them.",
                 missingFiles: missingExports,
                 expectedCount: exportPaths.count
             ))

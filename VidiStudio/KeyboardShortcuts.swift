@@ -9,6 +9,7 @@ final class EditorShortcutActions {
     var hasSearchText = false
     var canOpenSearchResult = false
     var searchResultTitle = "Open Result"
+    var dismissFileWarning: (() -> Void)?
     var previewHidden = false
     var isVideoFullScreen = false
     var fullScreenTitle: String { isVideoFullScreen ? "Exit Full-Screen Video" : "Full-Screen Video" }
@@ -340,12 +341,14 @@ final class EditorShortcutActions {
 
     func run(_ action: String) {
         guard canRun(action) else { return }
+        if action == "dismiss-file-warning" { dismissFileWarning?(); return }
         if action == "copy-to" { copyHandler?(false); return }
         if ["youtube-details", "youtube-refresh"].contains(action) { youtubeHandler?(action); return }
         handler?(action)
     }
 
     func canRun(_ action: String) -> Bool {
+        if action == "dismiss-file-warning" { return dismissFileWarning != nil }
         if ["youtube-details", "youtube-refresh"].contains(action) { return youtubeProject && available && youtubeHandler != nil }
         if action == "focus-search" { return searchAvailable && handler != nil }
         if action == "clear-search" { return searchAvailable && handler != nil && hasSearchText }
@@ -1017,6 +1020,10 @@ struct StudioCommands: Commands {
             Button("Open Project in Finder", systemImage: "folder") { browser?.run("show-in-finder") }
                 .disabled(browser?.canRun("show-in-finder") != true)
             if allProjects == nil {
+                if editor?.canRun("dismiss-file-warning") == true {
+                    Button("Dismiss File Warning", systemImage: "xmark") { editor?.run("dismiss-file-warning") }
+                        .accessibilityIdentifier("dismiss-file-warning")
+                }
                 if editor?.isCommandVisible("regenerate-ai-copy") == true {
                     Button(editor?.analysisCopyActionTitle ?? "Regenerate Smaller AI Copy", systemImage: "arrow.clockwise") {
                         editor?.run("regenerate-ai-copy")

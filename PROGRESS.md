@@ -1,3 +1,27 @@
+## 2026-12-06 — Windows editor startup, 1.0.506 (506)
+
+Windows prepares the project editor and its maximized layout before showing the new window. The Mac version advanced with Windows.
+
+Installed and launched signed 1.0.506 build 506. Share, Safari and Finder matched the app version and each had one registration with signing team LLVWNNUV26. Spotlight and LaunchServices listed only /Applications/VidiStudio.app. All 101 menu and layout tests and 12 installed-engine linked-project tests passed.
+
+## 2026-12-06 — Dismissible project file warnings, 1.0.505 (505)
+
+The editor’s close button and Project > Dismiss File Warning hide the banner for the current editor session. File issues remain available in the inspector and on the project card, and the warning returns on reopening if the issue remains.
+
+Built, installed, and launched signed 1.0.505 build 505. Removed a duplicate PlugInKit registration, then verified one current registration for each of the Share, Safari and Finder extensions under signing team LLVWNNUV26. Spotlight and LaunchServices listed only /Applications/VidiStudio.app. Native checks at regular width covered the close button in light and dark, keyboard activation, the Project menu, the remaining inspector and project card indicators, and the warning returning after reopening. The original appearance setting was restored. The native integrity harness, all 101 shared menu and layout tests, and 12 installed-engine linked-project tests passed. The web guide built and passed navigation and search checks locally. Publication is pending.
+
+## 2026-12-06 — Project file-warning buttons, 1.0.504 (504)
+
+The editor banner and inspector use the same labeled Review Issues button in the native accent style. The inspector button appears when at least one file issue remains. The compact folder button opens the project's folder in Finder or File Explorer.
+
+Installed and launched signed 1.0.504 build 504. The Share, Safari and Finder extensions matched the app version and were registered under the installed app with signing team LLVWNNUV26. Spotlight and LaunchServices listed only /Applications/VidiStudio.app. Inspected both buttons and their accessible names in the installed Mac editor at its regular width in light and dark. Both opened the same missing-export report, and the app appearance returned to System. A compact Mac window was not verified. The native integrity fixture, all 101 shared menu and desktop layout tests, and 12 installed-engine linked-project tests passed. The desktop web guide built locally and its navigation and search passed. Publication was not performed.
+
+## 2026-12-05 — Clear restored project file warnings, 1.0.503 (503)
+
+Opening or reactivating a project checks its tracked files and refreshes the All Projects badge and editor warning. Review Issues checks the files before displaying the report. A readable, nonempty file restored at its saved path clears its issue, while other missing files still appear. A restored manifest can also replace the damaged project entry.
+
+Installed and launched signed 1.0.503 build 503. The Share, Safari and Finder extensions matched the app version and verified with team LLVWNNUV26. Spotlight and LaunchServices listed only /Applications/VidiStudio.app. The native Swift auditor fixture verified exact-path restoration, empty replacements and independent missing-file warnings. All 101 menu and desktop layout tests passed. Direct inspection of the installed editor was blocked by the locked Mac. The website guide was verified locally.
+
 ## 2026-12-05 — YouTube soundtrack download and export, 1.0.502 (502)
 
 Audio export for public and unlisted projects can download the original soundtrack through the bundled engine. The app uses the verified project copy for subsequent exports. Imported audio and attached playable audio take precedence. The original, final described mix, and narration-only choices support WAV, MP3, and M4A. Narration-only export is independent of the original audio. Delete Stored YouTube Data clears saved soundtracks and preserves completed exports. YouTube account sign-in remains absent.

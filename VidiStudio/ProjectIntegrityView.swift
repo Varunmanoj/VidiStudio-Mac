@@ -35,12 +35,14 @@ struct ProjectIntegrityBadge: View {
 struct ProjectIntegrityBanner: View {
     let project: StudioProject
     let report: ProjectIntegrityReport
+    let refreshReport: () -> ProjectIntegrityReport?
     let busy: Bool
     let narrationActionEnabled: Bool
     let showInFinder: () -> Void
     let regenerateNarration: () -> Void
     let regenerateVideoArtifacts: () -> Void
     let deleteProject: () -> Void
+    let dismissWarning: () -> Void
     var showImportReport: (() -> Void)? = nil
 
     @State private var showingIssues = false
@@ -48,10 +50,6 @@ struct ProjectIntegrityBanner: View {
     private var tint: Color { report.isDamaged ? .red : .orange }
     private var iconName: String {
         report.isDamaged ? "exclamationmark.triangle.fill" : "exclamationmark.circle.fill"
-    }
-    private var issueCount: Int { report.problems.count }
-    private var reviewTitle: String {
-        issueCount == 1 ? "Review Issue…" : "Review \(issueCount) Issues…"
     }
     private var bannerTitle: String {
         report.isDamaged
@@ -129,13 +127,13 @@ struct ProjectIntegrityBanner: View {
                         ? "Remove the missing project entry from VidiStudio"
                         : "Move the entire damaged project folder to the Bin")
                 }
-                Button(reviewTitle, systemImage: "list.bullet.rectangle") {
-                    showingIssues = true
+                ProjectIntegrityReviewButton {
+                    showingIssues = refreshReport()?.isHealthy == false
                 }
-                .help("Review every missing or unreadable project file and its recovery action")
-                .buttonStyle(.borderedProminent)
-                .tint(tint)
-                .controlSize(.small)
+                Button("Dismiss File Warning", systemImage: "xmark", action: dismissWarning)
+                    .labelStyle(.iconOnly)
+                    .controlSize(.small)
+                    .help("Dismiss the file warning for this editor session")
             }
         }
         .padding(.horizontal, 16)
@@ -159,10 +157,21 @@ struct ProjectIntegrityBanner: View {
     }
 }
 
-/// Small inspector icon shown when a project has more than one integrity
-/// issue. It opens the same project-named issue dialog used by the banner.
+private struct ProjectIntegrityReviewButton: View {
+    let action: () -> Void
+
+    var body: some View {
+        Button("Review Issues…", systemImage: "list.bullet.rectangle", action: action)
+            .buttonStyle(.borderedProminent)
+            .tint(.accentColor)
+            .controlSize(.small)
+            .help("Review missing or unreadable project files")
+    }
+}
+
 struct ProjectIntegrityDialogButton: View {
     let report: ProjectIntegrityReport
+    let refreshReport: () -> ProjectIntegrityReport?
     let busy: Bool
     let narrationActionEnabled: Bool
     var showInFinder: (() -> Void)? = nil
@@ -173,25 +182,10 @@ struct ProjectIntegrityDialogButton: View {
 
     @State private var showingIssues = false
 
-    private var tint: Color { report.isDamaged ? .red : .orange }
-    private var iconName: String {
-        report.isDamaged ? "exclamationmark.triangle.fill" : "exclamationmark.circle.fill"
-    }
-    private var issueCount: Int { report.problems.count }
-
     var body: some View {
-        Button {
-            showingIssues = true
-        } label: {
-            Image(systemName: iconName)
-                .font(.title3)
-                .foregroundStyle(tint)
-                .accessibilityHidden(true)
+        ProjectIntegrityReviewButton {
+            showingIssues = refreshReport()?.isHealthy == false
         }
-        .buttonStyle(.borderless)
-        .controlSize(.small)
-        .accessibilityLabel("Show all \(issueCount) project file issues")
-        .help("Show all \(issueCount) project file issues")
         .sheet(isPresented: $showingIssues) {
             ProjectIntegrityDetailsSheet(
                 report: report,

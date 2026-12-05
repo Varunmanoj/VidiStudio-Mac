@@ -52,6 +52,21 @@ struct ProjectIntegrityHarness {
         precondition(healthy.level == .healthy, "healthy project should be healthy")
         precondition(healthy.isHealthy, "healthy project should report healthy")
 
+        let restoredPath = "exports/hi/First Inclusive [Hindi 73b31107.943ea921.c2236816] - YouTube Studio Audio Description.wav"
+        let otherPath = "exports/other.wav"
+        let linked = manifest(source: nil, youtube: true, thumbs: [], narration: [], imports: [], exports: [restoredPath, otherPath])
+        try write(restoredPath, "original soundtrack")
+        let removed = root.appendingPathComponent("restored.wav")
+        try fileManager.moveItem(at: root.appendingPathComponent(restoredPath), to: removed)
+        try write(restoredPath, "")
+        precondition(ProjectIntegrityAuditor.audit(linked).missingTrackedFiles == 2, "an empty replacement must leave the warning visible")
+        try fileManager.removeItem(at: root.appendingPathComponent(restoredPath))
+        try fileManager.moveItem(at: removed, to: root.appendingPathComponent(restoredPath))
+        let remaining = ProjectIntegrityAuditor.audit(linked)
+        precondition(remaining.problems.first?.missingFiles.map(\.path) == [otherPath], "only the restored file should clear")
+        try write(otherPath)
+        precondition(ProjectIntegrityAuditor.audit(linked).isHealthy, "restoring the last file should clear the warning")
+
         try fileManager.removeItem(at: root.appendingPathComponent("audio-description/one.mp3"))
         let missingNarration = ProjectIntegrityAuditor.audit(manifest())
         precondition(missingNarration.level == .warning, "missing narration should be a warning")

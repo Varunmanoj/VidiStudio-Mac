@@ -533,28 +533,32 @@ struct ContentView: View {
     @AppStorage("projectBrowserGrid") private var projectGrid = false
     @AppStorage("projectGridItemSize") private var projectGridItemSize = 180.0
 
-    private func prepareEditor(_ project: StudioProject, fromGallery: Bool = false) -> Bool {
-        guard !studio.busy else { return false }
-        if project.requiresLocalYouTubePlayback && !fromGallery {
+    private func prepareEditor(_ project: StudioProject, fromGallery: Bool = false) -> StudioProject? {
+        guard !studio.busy else { return nil }
+        studio.refreshProjectIntegrity(for: project.id)
+        let current = studio.projects.first {
+            $0.id == project.id || (project.folder != nil && $0.folder == project.folder)
+        } ?? project
+        if current.requiresLocalYouTubePlayback && !fromGallery {
             studio.errorTitle = "Video Unavailable"
             studio.error = YouTubeVideo.privateVideoMessage
-            return false
+            return nil
         }
-        if project.requiresLocalYouTubePlayback && !studio.confirmPrivateYouTubeOpen() { return false }
-        ProjectOpenHistory.record(project)
-        studio.selectedID = project.id
-        return true
+        if current.requiresLocalYouTubePlayback && !studio.confirmPrivateYouTubeOpen() { return nil }
+        ProjectOpenHistory.record(current)
+        studio.selectedID = current.id
+        return current
     }
 
     private func openEditor(_ project: StudioProject) {
-        guard prepareEditor(project, fromGallery: true) else { return }
+        guard let project = prepareEditor(project, fromGallery: true) else { return }
         // The project ID is the WindowGroup value and therefore its window identity.
         // Reopening the same value activates that editor instead of creating a duplicate.
         openWindow(id: "project-editor", value: ProjectEditorWindowValue.preferredWindow(project.id, isPrivate: project.requiresLocalYouTubePlayback))
     }
 
     private func openEditorNewWindow(_ project: StudioProject) {
-        guard prepareEditor(project, fromGallery: true) else { return }
+        guard let project = prepareEditor(project, fromGallery: true) else { return }
         openWindow(id: "project-editor", value: ProjectEditorWindowValue.newWindow(for: project.id, privateYouTubeApproved: project.requiresLocalYouTubePlayback))
     }
 
@@ -604,7 +608,7 @@ struct ContentView: View {
     }
 
     private func finishSharedVideoOpening(_ project: StudioProject?) {
-        guard let project, prepareEditor(project) else {
+        guard let project = project.flatMap({ prepareEditor($0) }) else {
             openProjects.restoreLibraryAfterSharedOpen = nil
             openProjects.sharedVideoOpening = nil
             return
@@ -749,6 +753,7 @@ struct ProjectEditorWindow: View {
     let projectID: String
     @Binding var windowProjectID: String?
     @Environment(\.openWindow) private var openWindow
+    @Environment(\.appearsActive) private var appearsActive
     @State private var windowOwner = UUID()
     @State private var showProjects = false
     @Environment(\.accessibilityReduceMotion) private var reduceProjectMotion
@@ -761,8 +766,17 @@ struct ProjectEditorWindow: View {
     @State private var editorShortcutActions = EditorShortcutActions()
     @State private var projectSearch = ProjectSearchState()
     @FocusState private var projectSearchFocused: Bool
+    @FocusState private var inspectorToggleFocused: Bool
+    @State private var dismissedFileWarningProjectID: String?
     private var editorWindowTitle: String {
         studio.selected.map { editorShortcutActions.windowTitle(projectName: $0.name) } ?? "Project Editor"
+    }
+    private var currentFileWarning: ProjectIntegrityReport? {
+        guard let id = studio.selected?.id, let report = studio.projectIntegrity[id], !report.isHealthy else { return nil }
+        return report
+    }
+    private var showsFileWarning: Bool {
+        currentFileWarning != nil && dismissedFileWarningProjectID != studio.selected?.id
     }
     @State private var youtubeOpening = false
     @State private var youtubeOpeningIssue: String?
@@ -794,6 +808,13 @@ struct ProjectEditorWindow: View {
         editorContent
             .focusedSceneValue(\.newProjectHost, windowOwner)
             .announceProcessingStart(studio, usesGenerationIndicator: true)
+            .onChange(of: studio.selectedID) { _, _ in dismissedFileWarningProjectID = nil }
+            .onChange(of: currentFileWarning == nil) { _, healthy in
+                if healthy { dismissedFileWarningProjectID = nil }
+            }
+            .onChange(of: showsFileWarning, initial: true) { _, visible in
+                editorShortcutActions.dismissFileWarning = visible ? { dismissFileWarning() } : nil
+            }
             .sheet(isPresented: libraryStudio.newProjectPresentation(for: windowOwner)) {
                 NewProjectView(studio: libraryStudio)
             }
@@ -851,12 +872,11 @@ struct ProjectEditorWindow: View {
                 .background(Color.red.opacity(0.12))
                 .overlay(Rectangle().frame(height: 1).foregroundStyle(Color.red.opacity(0.3)), alignment: .bottom)
             }
-            if let project = studio.selected,
-               let report = studio.projectIntegrity[project.id],
-               !report.isHealthy {
+            if showsFileWarning, let project = studio.selected, let report = currentFileWarning {
                 ProjectIntegrityBanner(
                     project: project,
                     report: report,
+                    refreshReport: { refreshFileIssues(for: project.id) },
                     busy: studio.busy,
                     narrationActionEnabled: studio.narrationReady,
                     showInFinder: {
@@ -871,6 +891,7 @@ struct ProjectEditorWindow: View {
                     deleteProject: {
                         deleteProject(project)
                     },
+                    dismissWarning: dismissFileWarning,
                     showImportReport: project.lastImportReport == nil ? nil : {
                         if let report = project.lastImportReport {
                             studio.importReports = [report]
@@ -1000,6 +1021,7 @@ struct ProjectEditorWindow: View {
             ToolbarItem(placement: .primaryAction) {
                 Toggle(isOn: $showInspector) { Label("Inspector", systemImage: "sidebar.right") }
                     .toggleStyle(.button)
+                    .focused($inspectorToggleFocused)
                     .accessibilityValue(showInspector ? "Shown" : "Hidden")
                     .accessibilityIdentifier("show-inspector")
                     .labelStyle(.iconOnly)
@@ -1076,7 +1098,7 @@ struct ProjectEditorWindow: View {
                     showInspector = true
                 } else { studio.showingYouTubeDetails = true }
             }
-            studio.refreshProjectIntegrity(for: projectID)
+            refreshFileIssues(for: projectID)
             openProjects.open(projectID, name: studio.selected?.name ?? "Project", folder: studio.selected?.folder, owner: windowOwner, actions: editorShortcutActions)
         }
         .task(id: studio.selectedID) {
@@ -1113,12 +1135,18 @@ struct ProjectEditorWindow: View {
             }
         }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
-            studio.refreshProjectIntegrity(for: studio.selectedID ?? projectID)
+            refreshFileIssues(for: studio.selectedID ?? projectID)
+        }
+        .onChange(of: appearsActive) { _, active in
+            if active { refreshFileIssues(for: studio.selectedID ?? projectID) }
         }
         .onChange(of: studio.selected?.name) { _, name in
             if let name, let currentID = studio.selectedID { openProjects.open(currentID, name: name, folder: studio.selected?.folder, owner: windowOwner, actions: editorShortcutActions) }
         }
-        .onDisappear { openProjects.close(studio.selectedID ?? projectID, owner: windowOwner) }
+        .onDisappear {
+            editorShortcutActions.dismissFileWarning = nil
+            openProjects.close(studio.selectedID ?? projectID, owner: windowOwner)
+        }
         .onReceive(NotificationCenter.default.publisher(for: .vidiStudioProjectDeleted)) { notification in
             guard let deletedID = notification.userInfo?["projectID"] as? String else { return }
             let currentID = ProjectEditorWindowValue.projectID(from: windowProjectID ?? projectID)
@@ -1140,6 +1168,20 @@ struct ProjectEditorWindow: View {
     private func openProjectInNewWindow(_ project: StudioProject) {
         guard !studio.busy, !project.requiresLocalYouTubePlayback else { return }
         openWindow(id: "project-editor", value: ProjectEditorWindowValue.newWindow(for: project.id))
+    }
+
+    @discardableResult
+    private func dismissFileWarning() {
+        guard showsFileWarning else { return }
+        dismissedFileWarningProjectID = studio.selected?.id
+        editorShortcutActions.dismissFileWarning = nil
+        inspectorToggleFocused = true
+    }
+
+    private func refreshFileIssues(for id: String) -> ProjectIntegrityReport? {
+        let report = studio.refreshProjectIntegrity(for: id)
+        libraryStudio.refreshProjectIntegrity(for: id)
+        return report
     }
 
     private func switchProject(_ project: StudioProject) {
@@ -1210,24 +1252,11 @@ struct ProcessingInspector: View {
                 VStack(alignment: .leading, spacing: 12) {
                     InspectorBillingUsage(account: BillingAccount.shared, settings: studio.settings)
             if let project = studio.selected {
-                HStack(alignment: .top, spacing: 8) {
-                    VStack(alignment: .leading, spacing: 10) {
-                        LanguageResultControls(studio: studio, project: project, editorActions: editorActions)
-                        InspectorAIProcessing(studio: studio, project: project, editorActions: editorActions)
-                        ProjectVideoInformationView(project: project, editorActions: editorActions)
-                        if ["descriptions", "ad-overview"].contains(editorActions.activeSection) {
-                            InspectorSection("Audio Description") {
-                                InspectorInformationRow(label: "Total AD characters", value: (editorActions.activeSection == "ad-overview" ? project.overviewProject : project).descriptionCharacterCount.formatted())
-                                    .font(.caption)
-                                ADAudioReadinessIndicator(status: (editorActions.activeSection == "ad-overview" ? project.overviewProject : project).adAudioReadiness(language: project.languageCode))
-                            }
-                        }
-                        if project.isYouTubeURLProject { YouTubeInspectorInformationView(studio: studio, project: project) }
-                    }
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                    if let report = studio.projectIntegrity[project.id], report.problems.count > 1 {
+                VStack(alignment: .leading, spacing: 10) {
+                    if let report = studio.projectIntegrity[project.id], !report.isHealthy {
                         ProjectIntegrityDialogButton(
                             report: report,
+                            refreshReport: { studio.refreshProjectIntegrity(for: project.id) },
                             busy: studio.busy,
                             narrationActionEnabled: studio.narrationReady,
                             showInFinder: {
@@ -1248,9 +1277,20 @@ struct ProcessingInspector: View {
                                 }
                             }
                         )
-                        .padding(.top, 4)
                     }
+                    LanguageResultControls(studio: studio, project: project, editorActions: editorActions)
+                    InspectorAIProcessing(studio: studio, project: project, editorActions: editorActions)
+                    ProjectVideoInformationView(project: project, editorActions: editorActions)
+                    if ["descriptions", "ad-overview"].contains(editorActions.activeSection) {
+                        InspectorSection("Audio Description") {
+                            InspectorInformationRow(label: "Total AD characters", value: (editorActions.activeSection == "ad-overview" ? project.overviewProject : project).descriptionCharacterCount.formatted())
+                                .font(.caption)
+                            ADAudioReadinessIndicator(status: (editorActions.activeSection == "ad-overview" ? project.overviewProject : project).adAudioReadiness(language: project.languageCode))
+                        }
+                    }
+                    if project.isYouTubeURLProject { YouTubeInspectorInformationView(studio: studio, project: project) }
                 }
+                .frame(maxWidth: .infinity, alignment: .leading)
                 Divider()
             }
 

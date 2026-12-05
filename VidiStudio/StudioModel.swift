@@ -2504,8 +2504,9 @@ final class StudioModel {
 
     /// Re-audits the project shown in one editor window without touching the
     /// rest of the library.
-    func refreshProjectIntegrity(for projectID: String) {
-        guard let project = projects.first(where: { $0.id == projectID }) else { return }
+    @discardableResult
+    func refreshProjectIntegrity(for projectID: String) -> ProjectIntegrityReport? {
+        guard let project = projects.first(where: { $0.id == projectID }) else { return nil }
         let report = StudioProjectIntegrity.inspect(project)
         if project.integrityPlaceholder == true,
            !report.manifestUnreadable,
@@ -2515,14 +2516,16 @@ final class StudioModel {
             if let folder,
                let restored = projects.first(where: { $0.folder?.standardizedFileURL == folder.standardizedFileURL }) {
                 selectedID = restored.id
+                return projectIntegrity[restored.id]
             }
-            return
+            return nil
         }
         if projectIntegrity[project.id] != report {
             var reports = projectIntegrity
             reports[project.id] = report
             projectIntegrity = reports
         }
+        return report
     }
     var canUploadCloudVideo: Bool { false }
 
@@ -3044,6 +3047,7 @@ final class StudioModel {
                 recent.insert(folder.path, at: 0)
                 UserDefaults.standard.set(Array(recent.prefix(50)), forKey: "recentProjectFolders")
                 projects.removeAll { $0.id == p.id }; projects.insert(p, at: 0); selectedID = p.id
+                refreshProjectIntegrity(for: p.id)
                 return p
             } catch {
                 present(.projectOpen, technicalDetails: error.localizedDescription, context: "Open project")
