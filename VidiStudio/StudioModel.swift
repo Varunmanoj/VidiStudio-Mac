@@ -641,6 +641,16 @@ struct StudioProject: Codable, Identifiable {
     var hasVideoExportAudio: Bool {
         isYouTubeURLProject ? localYouTubePlaybackURL != nil && youtubePlaybackVideo?.hasAudio != false : hasAudio
     }
+    var hasLocalProgramAudioForExport: Bool {
+        if hasVideoExportAudio { return hasVideoExportSource }
+        guard isYouTubeURLProject, youtubePlaybackVideo == nil, let audio = originalAudio else { return false }
+        return hasFile(audio.path) && !audio.needsConfirmation(videoDuration: duration)
+    }
+    var canDownloadYouTubeSoundtrack: Bool {
+        isYouTubeURLProject && !requiresLocalYouTubePlayback && originalAudio == nil
+            && youtubeURL?.isEmpty == false
+    }
+    var hasProgramAudioForExport: Bool { hasLocalProgramAudioForExport || canDownloadYouTubeSoundtrack }
     var hasVideoExportSource: Bool {
         isYouTubeURLProject ? localYouTubePlaybackURL != nil : hasFile(source)
     }
@@ -3406,7 +3416,9 @@ final class StudioModel {
             completion?(nil)
             return
         }
-        if ["export-audio", "export-original-audio", "export-described-audio", "combine-imported-audio", "export-original-video", "export-final-video", "export-selectable-video", "export-closed-audio-description-video", "export-open-audio-description-video", "export-closed-caption-video", "export-dual-closed-caption-video", "export-open-caption-video", "export-hls"].contains(command), let target, target.isYouTubeURLProject, !target.hasVideoExportSource {
+        let requiresPlaybackVideo = command == "combine-imported-audio" && !extra.contains("--audio-only")
+            || ["export-original-video", "export-final-video", "export-selectable-video", "export-closed-audio-description-video", "export-open-audio-description-video", "export-closed-caption-video", "export-dual-closed-caption-video", "export-open-caption-video", "export-hls"].contains(command)
+        if requiresPlaybackVideo, let target, target.isYouTubeURLProject, !target.hasVideoExportSource {
             errorTitle = "Local Playback Video Required"
             error = "Choose a matching local playback video before exporting this project."
             if let cleanupURL { try? FileManager.default.removeItem(at: cleanupURL) }

@@ -57,7 +57,20 @@ struct ExportControlsHarness {
         availability.project = project
         precondition(!availability.canPerform(.originalAudio(format: "wav")))
         precondition(!availability.canPerform(.describedAudio(format: "wav")))
-        precondition(!availability.canPerform(.narrationAudio(format: "wav")))
+        precondition(availability.canPerform(.narrationAudio(format: "wav")))
+        project.youtubeURL = "https://www.youtube.com/watch?v=YE7VzlLtp-4"
+        availability.project = project
+        precondition(availability.canPerform(.originalAudio(format: "wav")))
+        precondition(availability.canPerform(.describedAudio(format: "wav")))
+        project.youtubePrivateChannelID = "fixture"
+        availability.project = project
+        precondition(!availability.canPerform(.originalAudio(format: "wav")))
+        project.originalAudio = OriginalAudioAsset(path: "video.mp4", sourceName: "Original",
+                                                  duration: project.duration, sha256: "fixture")
+        availability.project = project
+        precondition(availability.canPerform(.originalAudio(format: "wav")))
+        precondition(availability.canPerform(.describedAudio(format: "wav")))
+        precondition(!availability.canPerform(.webPlayback(audio: "original", captions: .none)))
 
         _ = NSApplication.shared
         let radios = ExportRadioGroupView()

@@ -1,6 +1,7 @@
 """Copy Homebrew media binaries and relocate their non-system dylibs."""
 import os, re, shutil, subprocess, sys, json
 from pathlib import Path
+from deno._find_deno import find_deno_bin
 out=Path(sys.argv[1]); out.mkdir(parents=True,exist_ok=True)
 seen={}
 def deps(path):
@@ -30,6 +31,8 @@ for name in ['ffmpeg','ffprobe']:
     binary=str(full) if full.is_file() else shutil.which(name)
     if not binary: raise RuntimeError(name+' missing')
     copy(binary)
+
+copy(find_deno_bin())
 
 for target in seen.values():
     if any(d.startswith(('/opt/homebrew/','/usr/local/')) for d in deps(target)): raise RuntimeError('Nonportable dependency '+str(target))

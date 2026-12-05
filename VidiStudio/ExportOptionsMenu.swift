@@ -326,7 +326,8 @@ struct ExportDialog: View {
     @State private var combineTracks = false
     @State private var trackSelection = MediaTrackSelection()
     @State private var trackAudioFormat = "m4a"
-    private var selectingTracks: Bool { combineTracks && (category == .video || category == .audio) }
+    private var canSelectTracks: Bool { project.hasVideoExportSource && (category == .video || category == .audio) }
+    private var selectingTracks: Bool { combineTracks && canSelectTracks }
     @State private var exportLanguages: Set<String>
     @State private var exportSelections: [String: [String: String]] = [:]
     @State private var category: ExportCategory
@@ -357,25 +358,40 @@ struct ExportDialog: View {
         self.perform = perform
         let firstText = project.usesStandaloneYouTubeAudio ? "transcript" : ["transcript", "summary", "descriptions", "combined"]
             .first(where: project.canExportText) ?? "transcript"
-        _category = State(initialValue: project.isYouTubeURLProject && !project.hasVideoExportSource ? .text : .video)
         let narrationReady = project.hasCompleteExportNarration()
         let importedReady = project.importedAudioDescription != nil
-        _adSource = State(initialValue: importedReady && !narrationReady ? .imported : .generated)
+        let hasFullMix = project.importedAudioDescription?.mode == "fullMix"
+        let hasProgramAudio = project.hasProgramAudioForExport
+        let preferImportedAudio = importedReady && (!narrationReady || (!hasProgramAudio && hasFullMix))
+        let hasAudioExport = project.duration.isFinite && project.duration > 0 && (narrationReady || hasProgramAudio || hasFullMix)
+        _category = State(initialValue: project.usesStandaloneYouTubeAudio ? (hasAudioExport ? .audio : .text) : .video)
+        _adSource = State(initialValue: preferImportedAudio ? .imported : .generated)
         _videoAudio = State(initialValue: narrationReady || importedReady ? .closedDescription : .original)
         _webAudio = State(initialValue: narrationReady ? .closedDescription : .original)
         _videoTranscript = State(initialValue: !narrationReady && project.canExportText("transcript") ? .transcriptClosed : .none)
-        _audioChoice = State(initialValue: narrationReady ? .described : .original)
+        if project.isYouTubeURLProject && !hasProgramAudio && !hasFullMix {
+            _audioChoice = State(initialValue: narrationReady ? .narration : .original)
+        } else {
+            _audioChoice = State(initialValue: narrationReady || importedReady ? .described : .original)
+        }
         _textContent = State(initialValue: firstText)
         _textFormat = State(initialValue: firstText == "summary" ? "md" : "srt")
         _openCaptionAction = State(initialValue: nil)
     }
 
     private var availableCategories: [ExportCategory] {
-        project.isYouTubeURLProject && !project.hasVideoExportSource ? [.text] : ExportCategory.allCases
+        project.usesStandaloneYouTubeAudio ? [.audio, .text] : ExportCategory.allCases
     }
 
     private var audioChoices: [AudioExportChoice] {
         [.original, .described, .narration]
+    }
+
+    private func audioAction(for choice: AudioExportChoice) -> StudioExportAction {
+        if choice == .described, adSource == .imported {
+            return .importedDescribedAudio(format: audioFormat)
+        }
+        return choice.action(format: audioFormat)
     }
 
     private var textFormats: [String] {
@@ -403,10 +419,7 @@ struct ExportDialog: View {
                     : .mixedVideo(captions: videoTranscript.captions, format: videoFormat)
             }
         case .audio:
-            if (audioChoice == .described), adSource == .imported {
-                return .importedDescribedAudio(format: audioFormat)
-            }
-            return audioChoice.action(format: audioFormat)
+            return audioAction(for: audioChoice)
         case .text:
             return .text(content: textContent, format: textFormat)
         case .webPlayback:
@@ -444,7 +457,7 @@ struct ExportDialog: View {
                 .padding(.top, 20)
                 .padding(.bottom, 8)
                 Form {
-                    if category == .video || category == .audio {
+                    if canSelectTracks {
                         Section {
                             ExportOptionToggle("One File with Selected Tracks", isOn: $combineTracks)
                         }
@@ -502,11 +515,16 @@ struct ExportDialog: View {
                             ExportRadioGroup(
                                 title: "Audio to save",
                                 options: audioChoices.map { option in
-                                    (option, option.title, canPerform(option.action(format: audioFormat)))
+                                    (option, option.title, canPerform(audioAction(for: option)))
                                 },
                                 selection: $audioChoice
                             )
                             if audioChoice == .described { adSourcePicker }
+                            if project.isYouTubeURLProject && !project.hasLocalProgramAudioForExport {
+                                Text(project.canDownloadYouTubeSoundtrack ? "Original audio source: YouTube" :
+                                    "For original audio, import an audio file or attach a matching video with sound in Project Settings.")
+                                    .font(.caption).foregroundStyle(.secondary)
+                            }
                         }
                     case .text:
                         Section("Text Content") {
@@ -632,8 +650,13 @@ struct ExportDialog: View {
     private func canPerform(_ action: StudioExportAction) -> Bool {
         guard OnlineRequirements.services(action.command, project: project, settings: studio?.settings ?? StudioSettings(), extra: action.arguments)
             .allSatisfy({ ConnectivityService.shared.available($0) }) else { return false }
-        if project.usesStandaloneYouTubeAudio {
-            guard case .text("transcript", let format) = action, ["srt", "vtt"].contains(format) else { return false }
+        if project.usesStandaloneYouTubeAudio, case .text(let kind, let format) = action,
+           kind != "transcript" || !["srt", "vtt"].contains(format) { return false }
+        if project.isYouTubeURLProject, !project.duration.isFinite || project.duration <= 0 {
+            switch action {
+            case .originalAudio, .describedAudio, .narrationAudio, .importedDescribedAudio: return false
+            default: break
+            }
         }
         switch action {
         case .selectableVideo(let captions, _), .mixedVideo(let captions, _):
@@ -644,15 +667,17 @@ struct ExportDialog: View {
             return captions.requiredContents.allSatisfy(project.canExportText)
         case .importedDescribedAudio:
             return project.importedAudioDescription != nil && !project.hasDescriptionTimingIssues
+                && (!project.isYouTubeURLProject || project.hasProgramAudioForExport || project.importedAudioDescription?.mode == "fullMix")
         case .closedCaptionVideo(let content, _), .openCaptionVideo(let content, _):
             return project.hasVideoExportSource && project.canExportText(content)
         case .dualClosedCaptionVideo:
             return project.hasVideoExportSource && project.canExportText("transcript")
                 && project.canExportText("combined")
         case .originalAudio:
-            return project.hasVideoExportSource && project.hasVideoExportAudio
+            return project.hasProgramAudioForExport
         case .describedAudio:
             return project.hasCompleteExportNarration() && !project.hasDescriptionTimingIssues
+                && (!project.isYouTubeURLProject || project.hasProgramAudioForExport)
         case .narrationAudio:
             return project.hasCompleteExportNarration()
         case .text(let content, _):

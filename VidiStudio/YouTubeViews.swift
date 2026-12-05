@@ -22,7 +22,7 @@ import SwiftUI
         }.padding().frame(minWidth: 650)
         .confirmationDialog("Delete stored YouTube data for this project?", isPresented: $deletingData, titleVisibility: .visible) {
             Button("Delete Stored YouTube Data", role: .destructive) { studio.execute("clear-youtube-data", project: project); video = nil }
-        } message: { Text("Removes fetched details, downloaded caption copies, imported YouTube caption rows (including edits to those rows), and transcript history. Other manually created transcript rows remain. Nothing is deleted on YouTube.") }
+        } message: { Text("Removes fetched details, saved YouTube audio, legacy YouTube caption copies and edits, and their transcript history. Completed audio exports and other transcript rows are kept.") }
         .task { await refresh() }
     }
     private func refresh() async {
