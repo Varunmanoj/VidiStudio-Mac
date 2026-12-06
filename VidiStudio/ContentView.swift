@@ -834,19 +834,7 @@ struct ProjectEditorWindow: View {
                 .toolbar(removing: .sidebarToggle)
         } detail: {
         VStack(spacing: 0) {
-            if !studio.hasApiKey && !studio.settings.hasPersonalGeminiKey && BillingAccount.shared.needsSignInOrCredits {
-                AIAccountAccessNotice(account: BillingAccount.shared) {
-                    studio.settingsSection = "Gemini"
-                    SettingsSectionRequest.request("Gemini")
-                    openSettings()
-                } openBilling: {
-                    studio.settingsSection = "Account and billing"
-                    SettingsSectionRequest.request("Account and billing")
-                    openSettings()
-                }
-                .padding(.horizontal, 16)
-                .padding(.vertical, 8)
-            } else if studio.isApiKeyInvalid && !BillingAccount.shared.hasAvailableCredits && studio.settings.aiProvider != "vidi" {
+            if studio.isApiKeyInvalid {
                 HStack(spacing: 12) {
                     Image(systemName: "exclamationmark.octagon.fill")
                         .foregroundStyle(.red)
@@ -1250,7 +1238,6 @@ struct ProcessingInspector: View {
         VStack(spacing: 0) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 12) {
-                    InspectorBillingUsage(account: BillingAccount.shared, settings: studio.settings)
             if let project = studio.selected {
                 VStack(alignment: .leading, spacing: 10) {
                     if let report = studio.projectIntegrity[project.id], !report.isHealthy {
@@ -1299,8 +1286,7 @@ struct ProcessingInspector: View {
                         if let sectionTitle = currentSectionTitle {
                             InspectorSection(editorActions.activeSection == "descriptions" ? "AD Segment Generation" : sectionTitle) {
                             VStack(alignment: .leading, spacing: 8) {
-                                let needsPersonalConnection = studio.managedAnalysisModel(for: p) == nil
-                                if needsPersonalConnection && !studio.hasApiKey && editorActions.currentGenerationAction != "prepare-video" {
+                                if !studio.hasApiKey && editorActions.currentGenerationAction != "prepare-video" {
                                     HStack(spacing: 6) {
                                         Image(systemName: "key.slash.fill")
                                             .foregroundStyle(.orange)
@@ -1309,7 +1295,7 @@ struct ProcessingInspector: View {
                                             .font(.caption)
                                             .foregroundStyle(.secondary)
                                     }
-                                } else if needsPersonalConnection && studio.isApiKeyInvalid && editorActions.currentGenerationAction != "prepare-video" {
+                                } else if studio.isApiKeyInvalid && editorActions.currentGenerationAction != "prepare-video" {
                                     HStack(spacing: 6) {
                                         Image(systemName: "exclamationmark.octagon.fill")
                                             .foregroundStyle(.red)
@@ -1346,9 +1332,9 @@ struct ProcessingInspector: View {
                                         .disabled(!editorActions.canRun(action))
                                         .help(StudioShortcut.generationHelp(action, p.requiresLocalYouTubePlayback && OnlineRequirements.privateYouTubeAnalysisCommands.contains(action)
                                             ? YouTubeVideo.privateAnalysisMessage
-                                            : needsPersonalConnection && !studio.hasApiKey && action != "prepare-video"
+                                            : !studio.hasApiKey && action != "prepare-video"
                                             ? "Enter your Gemini API key in Settings → Gemini to enable this feature"
-                                            : needsPersonalConnection && studio.isApiKeyInvalid && action != "prepare-video"
+                                            : studio.isApiKeyInvalid && action != "prepare-video"
                                                 ? "Gemini API key is invalid — enter a valid key in Settings → Gemini to enable this feature"
                                                 : action == "generate-ad-cues" && !p.canGenerateDescriptions
                                                     ? "Generate the transcript and summary first"
@@ -1482,7 +1468,7 @@ struct ProcessingInspector: View {
                                 }
                             }
                         }
-                        if !p.isYouTubeURLProject && studio.settings.aiProvider != "vertex" && studio.managedAnalysisModel(for: p) == nil {
+                        if !p.isYouTubeURLProject && studio.settings.aiProvider != "vertex" {
                             AnalysisVideoStatusView(studio: studio, project: p)
                         }
                         InspectorSection("Export") {
@@ -1512,7 +1498,6 @@ struct ProcessingInspector: View {
             }
             .scrollIndicators(.visible)
             .accessibilityLabel("Editor inspector")
-            .task { await BillingAccount.shared.perform("account-dashboard") }
             Divider()
             HStack {
                 if let p = studio.selected {
@@ -2337,7 +2322,7 @@ struct ProjectEditor: View {
             Button(action.title, systemImage: action.icon) { shortcutActions.run(action.command) }
                 .accessibilityLabel(action.title)
                 .disabled(!shortcutActions.canRun(action.command))
-                .help(StudioShortcut.generationHelp(action.command, action.title + ". " + (project.requiresLocalYouTubePlayback ? YouTubeVideo.privateAnalysisMessage : !studio.hasApiKey && studio.managedAnalysisModel(for: project) == nil
+                .help(StudioShortcut.generationHelp(action.command, action.title + ". " + (project.requiresLocalYouTubePlayback ? YouTubeVideo.privateAnalysisMessage : !studio.hasApiKey
                     ? "Enter your Gemini API key in Settings → Gemini to enable this feature"
                     : studio.isApiKeyInvalid
                         ? "Gemini API key is invalid — enter a valid key in Settings → Gemini to enable this feature"
@@ -2411,7 +2396,7 @@ struct ProjectEditor: View {
                             readCurrentFrameText()
                         }
                         .labelStyle(.iconOnly)
-                        .help(project.requiresLocalYouTubePlayback ? YouTubeVideo.privateAnalysisMessage : !studio.hasApiKey && studio.managedAnalysisModel(for: project) == nil ? "Connect an AI provider or use Vidi credits to read frame text" : studio.isApiKeyInvalid ? "Gemini API key is invalid — enter a valid key in Settings → Gemini to read frame text" : "Extract text from the current video frame")
+                        .help(project.requiresLocalYouTubePlayback ? YouTubeVideo.privateAnalysisMessage : !studio.hasApiKey ? "Connect an AI provider to read frame text" : studio.isApiKeyInvalid ? "Gemini API key is invalid — enter a valid key in Settings → Gemini to read frame text" : "Extract text from the current video frame")
                         .requiresInternet(.gemini)
                         .disabled(studio.busy || !studio.canAnalyzeSelectedVideo)
                     }
@@ -3994,7 +3979,6 @@ struct ProjectEditor: View {
         shortcutActions.hasGeneratedSummary = GeneratedContentComponent.summary.hasContent(in: project)
         shortcutActions.youtubeProject = project.isYouTubeURLProject
         shortcutActions.privateYouTubeProject = project.requiresLocalYouTubePlayback
-        shortcutActions.managedAnalysisReady = studio.managedAnalysisModel(for: project) != nil
         shortcutActions.hasApiKey = studio.hasApiKey
         shortcutActions.apiKeyVerified = studio.isApiKeyInvalid ? false : nil
         shortcutActions.geminiNarrationReady = studio.canUseGeminiNarration
@@ -4149,7 +4133,7 @@ struct ProjectEditor: View {
     }
 
     private var aiShortcutAvailability: [Bool] {
-        [studio.hasApiKey, studio.isApiKeyInvalid, studio.canUseGeminiNarration, studio.isAIProcessingBlocked, studio.managedAnalysisModel(for: project) != nil]
+        [studio.hasApiKey, studio.isApiKeyInvalid, studio.canUseGeminiNarration, studio.isAIProcessingBlocked]
     }
 
     private var editorWithSearchUpdates: some View {

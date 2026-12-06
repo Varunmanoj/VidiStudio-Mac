@@ -353,7 +353,6 @@ struct AIServiceIssue: Equatable, Identifiable {
     var detail: String?
 
     static func detect(_ rawDetail: String, connection: AIConnection = .developer, failureKind: String? = nil) -> AIServiceIssue? {
-        if UserFacingIssue.managedVideoUpload(rawDetail) != nil { return nil }
         if failureKind == "private-youtube-video" || failureKind == "youtube-video-access"
             || rawDetail == YouTubeVideo.privateAnalysisMessage { return nil }
         if let disabled = UserFacingIssue.disabledVertexAPI(rawDetail) {
@@ -1263,7 +1262,9 @@ struct StudioSettings: Codable, Equatable {
         get { KeychainStore.read() ?? "" }
         set { KeychainStore.write(newValue) }
     }
-    var aiProvider = "vidi"
+    var aiProvider = "developer"
+    // Preserve inactive account-branch preferences when opening the same local settings here.
+    var managedSelections: [String: String]?
     var vertexAuth = "signin"
     var vertexProject = ""
     var vertexBucket = ""
@@ -1278,7 +1279,6 @@ struct StudioSettings: Codable, Equatable {
     var vertexCatalog: [String] = []
     var geminiPlan = "free"
     var models: [String: String] = [:]
-    var managedSelections: [String: String]?
     var prompts: [String: [String: String]] = [:]
     var defaultOutputLanguage: String?
     var outputLanguages: [String: String] = ["transcript": "auto", "summary": "auto", "audio_descriptions": "auto"]
@@ -1294,7 +1294,7 @@ struct StudioSettings: Codable, Equatable {
             !vertexBucket.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
     var canTestVertexConnection: Bool {
-        aiProvider != "vidi" && vertexAuth == "express" ? hasVertexCredential : canTestGoogleCloud
+        vertexAuth == "express" ? hasVertexCredential : canTestGoogleCloud
     }
 
     var hasApiKey: Bool {
@@ -1308,7 +1308,7 @@ struct StudioSettings: Codable, Equatable {
         !apiKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
     var developerModeEnabled: Bool { developerMode && hasPersonalGeminiKey }
-    var ttsMode = "vidi" {
+    var ttsMode = "system" {
         didSet {
             if usesCloudNarration && summarySpeech == nil { summarySpeech = initialSummarySpeech }
             normalizeNarrationPlayback()
@@ -1397,12 +1397,7 @@ struct StudioSettings: Codable, Equatable {
         return legacy.isEmpty ? "Piper voice" : legacy
     }
 
-    var managedNarrationEngine: String {
-        let saved = managedSelections?["narration.provider"] ?? "gemini"
-        return ["gemini", "sarvam", "elevenlabs"].contains(saved) ? saved : "gemini"
-    }
     var currentNarrationEngine: String {
-        if ttsMode == "vidi" { return managedNarrationEngine }
         if ttsMode == "elevenlabs" { return "elevenlabs" }
         if ttsMode == "sarvam" { return "sarvam" }
         if ttsMode == "gemini" { return "gemini" }
@@ -1939,7 +1934,7 @@ final class StudioModel {
         readyAIConnections.contains { $0.supports(existingBucketVideo: false, narration: true) } && ConnectivityService.shared.available(.gemini)
     }
     var canUseGeminiNarration: Bool {
-        settings.ttsMode == "vidi" ? narrationReady : canUsePersonalGeminiNarration
+        canUsePersonalGeminiNarration
     }
     var canUseSelectedGeminiNarration: Bool {
         activeAIConnection != .express && readyAIConnections.contains(activeAIConnection)
@@ -1986,36 +1981,18 @@ final class StudioModel {
     }
     var narrationMenuSignature: String { "\(settings.ttsMode)|\(settings.elevenlabsKeyStatus)|\(settings.elevenlabsCredentialRevision)|\(settings.sarvamKeyStatus)|\(settings.sarvamCredentialRevision)|\(narrationReady)" }
     var narrationReady: Bool {
-        if managedNarration != nil { return true }
         if settings.ttsMode == "elevenlabs" { return !settings.elevenlabsApiKey.isEmpty && settings.elevenlabsKeyStatus != "invalid" && !(settings.elevenlabsSpeech?.voice.isEmpty ?? true) && ConnectivityService.shared.available(.elevenlabs) }
         if settings.ttsMode == "sarvam" { return settings.hasSarvamApiKey && settings.sarvamKeyStatus != "invalid" && ConnectivityService.shared.available(.sarvam) }
-        if settings.ttsMode == "vidi" { return false }
         return settings.ttsMode != "gemini" || canUsePersonalGeminiNarration
     }
-    var managedNarration: [String: String]? {
-        managedNarration(for: selected)
-    }
-    private func managedNarration(for project: StudioProject?) -> [String: String]? {
-        BillingAccount.shared.managedNarration(settings, youtube: project?.isYouTubeURLProject == true)
-    }
-    var currentNarrationVoice: String {
-        managedNarration?["voice"] ?? settings.currentNarrationVoice
-    }
-    var currentNarrationVoiceLabel: String {
-        guard let model = managedNarration?["model"] else { return currentNarrationVoice }
-        return BillingAccount.shared.narrationChoices(settings.currentNarrationEngine)?.voices(for: model)[currentNarrationVoice] ?? currentNarrationVoice
-    }
+    var currentNarrationVoice: String { settings.currentNarrationVoice }
+    var currentNarrationVoiceLabel: String { currentNarrationVoice }
     var currentNarrationSummary: String {
         NarrationVoiceFormatting.combinedLabel(voice: currentNarrationVoiceLabel, engine: settings.currentNarrationEngine)
     }
-    func managedAnalysisModel(for project: StudioProject?) -> String? {
-        guard let project, !project.requiresLocalYouTubePlayback, project.cloudVideo == nil else { return nil }
-        return BillingAccount.shared.managedModel(settings)
-    }
-    func usesSeparateGoogleCloud(for project: StudioProject?) -> Bool { false }
     var hasValidApiKey: Bool { canUseAI(for: selected) }
     func canUseAI(for project: StudioProject?) -> Bool {
-        let ready = settings.aiProvider == "vidi" ? (managedAnalysisModel(for: project) != nil || usesSeparateGoogleCloud(for: project)) : !readyAIConnections.isEmpty
+        let ready = !readyAIConnections.isEmpty
         return ready && ConnectivityService.shared.available(.gemini)
     }
     var canAnalyzeSelectedVideo: Bool { selected?.requiresLocalYouTubePlayback != true && hasValidApiKey }
@@ -2298,7 +2275,8 @@ final class StudioModel {
         }
         var seededCaptionDisplayMode = false
         merged["vertexConnected"] = false
-        if merged["aiProvider"] as? String == "vertex" { merged["aiProvider"] = "developer" }
+        if ["vertex", "vidi"].contains(merged["aiProvider"] as? String ?? "") { merged["aiProvider"] = "developer" }
+        if merged["ttsMode"] as? String == "vidi" { merged["ttsMode"] = "system" }
         if let data = try? JSONSerialization.data(withJSONObject: merged), let decoded = try? JSONDecoder().decode(StudioSettings.self, from: data) {
             settings = decoded
         }
@@ -3322,21 +3300,11 @@ final class StudioModel {
             present(UserFacingIssue(title: "AI Analysis Unavailable", message: YouTubeVideo.privateAnalysisMessage), context: command)
             return false
         }
-        if OnlineRequirements.narrationCommands.contains(command), managedNarration(for: project) != nil { return true }
-        if OnlineRequirements.narrationCommands.contains(command), ["vidi", "sarvam", "elevenlabs"].contains(settings.ttsMode), !narrationReady {
-            present(UserFacingIssue(title: "Narration Unavailable", message: "Check your available credits or personal voice settings."), context: command)
+        if OnlineRequirements.narrationCommands.contains(command), ["sarvam", "elevenlabs"].contains(settings.ttsMode), !narrationReady {
+            present(UserFacingIssue(title: "Narration Unavailable", message: "Check your personal voice settings."), context: command)
             return false
         }
         guard OnlineRequirements.requiresAIConnection(command, usesGeminiNarration: settings.isGeminiNarration) else { return true }
-        if managedAnalysisModel(for: project) != nil && (OnlineRequirements.videoAICommands.contains(command) || ["capture-frame", "rewrite-cue", "translate-results", "align-imported-text"].contains(command)) { return true }
-        if settings.aiProvider == "vidi", !(settings.ttsMode == "gemini" && OnlineRequirements.narrationCommands.contains(command)) {
-            if usesSeparateGoogleCloud(for: project), !OnlineRequirements.narrationCommands.contains(command) { return true }
-            let message = project?.cloudVideo != nil && !OnlineRequirements.narrationCommands.contains(command)
-                ? "Sign in to Google in AI settings to analyze this Cloud Storage video."
-                : "Sign in to Vidi Account and add available credits to use this AI feature."
-            present(UserFacingIssue(title: "AI Connection Required", message: message), context: command)
-            return false
-        }
         let requiresCloudAnalysis = (project?.referencesCloudVideo == true ||
             (project?.cloudVideo?["size"].flatMap { Int64($0) } ?? 0) > LocalVideoFilePolicy.maximumSizeBytes)
             && OnlineRequirements.videoAICommands.contains(command)
@@ -3379,8 +3347,7 @@ final class StudioModel {
         completion: ((StudioProject?) -> Void)? = nil
     ) {
         guard !busy, !regenerationPromptOpen else { completion?(nil); return }
-        let checkingSeparateCloud = command == "vertex-check" && settings.aiProvider == "vidi"
-        let checkingProject = command == "vertex-check" && (checkingSeparateCloud || activeAIConnection == .googleSignIn) && settings.canTestVertexConnection ? settings.vertexProject : nil
+        let checkingProject = command == "vertex-check" && activeAIConnection == .googleSignIn && settings.canTestVertexConnection ? settings.vertexProject : nil
         var projectCheckID: UUID?
         func reportIssue(_ issue: UserFacingIssue, technicalDetails: String? = nil, context: String) {
             if let project = checkingProject, let id = projectCheckID, UserFacingIssue.disabledVertexAPI(issue.message) != nil {
@@ -3434,11 +3401,7 @@ final class StudioModel {
             completion?(nil)
             return
         }
-        if ["analyze","analyze-video","regenerate-all"].contains(command), !regenerationConfirmed {
-            let funding = BillingAccount.shared.funding(settings)
-            guard confirmDeletion(title: "Analyze Video?", message: "Transcript, summary and descriptions: " + funding.0 + "\nNarration: " + funding.1, actionTitle: "Continue") else { completion?(nil); return }
-        }
-        let vertexVideoTask = managedAnalysisModel(for: target) == nil && target?.isYouTubeURLProject == false && OnlineRequirements.videoAICommands.contains(command)
+        let vertexVideoTask = target?.isYouTubeURLProject == false && OnlineRequirements.videoAICommands.contains(command)
         if settings.aiProvider == "vertex", settings.vertexAuth == "express", vertexVideoTask {
             let stage = command == "generate-summary" ? "summary" : ["generate-ad-cues", "reanalyze-segment"].contains(command) ? "audio_descriptions" : "youtube_transcript"
             let inlineModel = settings.vertexExpressModels[stage] ?? "gemini-3-flash-preview"
@@ -3512,8 +3475,7 @@ final class StudioModel {
             completion?(nil)
             return
         }
-        let useSeparateCloud = checkingSeparateCloud || (usesSeparateGoogleCloud(for: target) && !OnlineRequirements.narrationCommands.contains(command))
-        let requestAIConnection = command == "check-api-key" ? AIConnection.developer : useSeparateCloud ? .googleSignIn : activeAIConnection
+        let requestAIConnection = command == "check-api-key" ? AIConnection.developer : activeAIConnection
         let usesAIConnection = command == "vertex-check" || OnlineRequirements.services(
             command, project: target, settings: settings, extra: extra).contains(.gemini)
         var requestConfiguration = configurationURL
@@ -3605,17 +3567,10 @@ final class StudioModel {
         ]) { _, new in new }
         environment.removeValue(forKey: "VIDISTUDIO_VERTEX_KEY")
         environment.removeValue(forKey: "VIDISTUDIO_API_KEY")
-        if !apiKey.isEmpty, settings.aiProvider != "vidi" || (settings.ttsMode == "gemini" && OnlineRequirements.narrationCommands.contains(command)) {
+        if !apiKey.isEmpty {
             environment["VIDISTUDIO_API_KEY"] = apiKey
         }
-        environment["VIDISTUDIO_MANAGED_AI_MODEL"] = managedAnalysisModel(for: target)
-        environment["VIDISTUDIO_MANAGED_AI_PROVIDER"] = "gemini"
-        environment["VIDISTUDIO_MANAGED_AI_MODELS"] = try? String(decoding: JSONEncoder().encode(BillingAccount.shared.managedAnalysisOptions(settings)), as: UTF8.self)
-        environment["VIDISTUDIO_MANAGED_TRANSCRIPTION_MODELS"] = try? String(decoding: JSONEncoder().encode(BillingAccount.shared.speechTranscriptionModels), as: UTF8.self)
         environment.removeValue(forKey: "VIDISTUDIO_USE_GOOGLE_CLOUD_ANALYSIS")
-        environment["VIDISTUDIO_MANAGED_NARRATION"] = managedNarration(for: target).flatMap { try? String(decoding: JSONEncoder().encode($0), as: UTF8.self) }
-        environment["VIDISTUDIO_MANAGED_ELEVENLABS"] = nil
-        environment["VIDISTUDIO_MANAGED_SARVAM"] = nil
         if settings.hasSarvamApiKey { environment["VIDISTUDIO_SARVAM_API_KEY"] = settings.sarvamApiKey }
         environment.removeValue(forKey:"VIDISTUDIO_ELEVENLABS_API_KEY")
         if settings.ttsMode == "elevenlabs" { environment["VIDISTUDIO_ELEVENLABS_API_KEY"] = settings.elevenlabsApiKey }
@@ -3701,11 +3656,6 @@ final class StudioModel {
                     if let rows = event["sarvamModels"] as? [[String: Any]], let data = try? JSONSerialization.data(withJSONObject: rows), let models = try? JSONDecoder().decode([SarvamModelOption].self, from: data), !models.isEmpty {
                         sarvamModels = models
                         sarvamModelStatus = event["sarvamModelsCached"] as? Bool == true ? "Using saved models" : "Models updated"
-                    }
-                    if let estimate = event["billingEstimate"] as? Int { BillingAccount.shared.activity = "Estimated " + BillingAccount.credits(estimate) + " credits" }
-                    if let charge = event["billingCharge"] as? Int {
-                        BillingAccount.shared.activity = (event["billingCategory"] as? String ?? "Narration") + " charged " + BillingAccount.credits(charge) + " credits"
-                        Task { await BillingAccount.shared.perform("account-dashboard") }
                     }
                     if event["narrationProvider"] as? String == "elevenlabs", elevenlabsKey == settings.elevenlabsApiKey, let status = event["elevenlabsKeyStatus"] as? String { settings.elevenlabsKeyStatus=status }
                     if event["narrationProvider"] as? String == "sarvam", sarvamKey == settings.sarvamApiKey, let status = event["sarvamKeyStatus"] as? String { settings.sarvamKeyStatus = status; sarvamKeyMessage = event["sarvamKeyMessage"] as? String ?? (status == "verified" ? "API key verified" : "") }

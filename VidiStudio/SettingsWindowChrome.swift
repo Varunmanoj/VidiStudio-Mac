@@ -11,13 +11,6 @@ enum AppWindowLifetime {
     static var isLibraryMiniaturized: Bool { libraryWindow?.isMiniaturized == true }
     private static var closeObserver: NSObjectProtocol?
 
-    static func returnToSettingsAfterSignIn() {
-        guard let settingsWindow else { return }
-        NSApp.activate()
-        if settingsWindow.isMiniaturized { settingsWindow.deminiaturize(nil) }
-        settingsWindow.makeKeyAndOrderFront(nil)
-    }
-
     static func returnToLibrary(openIfMissing: () -> Void) {
         guard let libraryWindow else { openIfMissing(); return }
         // Raising an existing normal or zoomed window must not restore a minimized one.

@@ -120,8 +120,6 @@ struct GeminiAPISettingsView: View {
     }
 
     private let apiKeyPage = URL(string: "https://aistudio.google.com/api-keys")!
-    private let aiProviders = [("vidi", "Vidi Account"), ("developer", "Gemini Developer API")]
-
     private func choiceMenu(_ selection: Binding<String>, options: [(String, String)]) -> some View {
         ForEach(options, id: \.0) { option in
             Toggle(option.1, systemImage: "cpu", isOn: Binding(get: { selection.wrappedValue == option.0 }, set: { if $0 { selection.wrappedValue = option.0 } }))
@@ -129,28 +127,8 @@ struct GeminiAPISettingsView: View {
     }
 
     var body: some View {
-        Section("AI provider") {
-            Picker("Provider", selection: $studio.settings.aiProvider) {
-                ForEach(aiProviders, id: \.0) { provider in
-                    Text(provider.1).tag(provider.0)
-                }
-            }.contextMenu { choiceMenu($studio.settings.aiProvider, options: aiProviders) }
-        }.disabled(studio.busy)
         outputLanguageSections
-        switch studio.settings.aiProvider {
-        case "vidi":
-            creditModelSections
-        default: developerSettings
-        }
-    }
-
-    @ViewBuilder private var creditModelSections: some View {
-        let groups = VertexModelPolicy.bundled?.projectModelGroups ?? []
-        ForEach(groups.filter { $0.title == "Local video" || $0.title == "YouTube video" }) { group in
-            Section(group.title) {
-                ForEach(group.rows) { row in creditModelPicker(row) }
-            }
-        }
+        developerSettings
     }
 
     private func requestKeyDeletion() {
@@ -330,16 +308,6 @@ struct GeminiAPISettingsView: View {
                 return values.count == 1 ? values.first! : "auto"
             }, set: { studio.settings.defaultOutputLanguage = $0 }))
         } header: { Text("Language").accessibilityAddTraits(.isHeader).accessibilityHeading(.h2) }
-    }
-
-    private func creditModelPicker(_ row: VertexModelPolicy.ProjectModelRow) -> some View {
-        let account = BillingAccount.shared
-        let speech = row.stage == "tts_audio"
-        let analysis = account.managedAnalysisOptions(studio.settings)
-        let models = speech ? account.narrationChoices("gemini")?.models ?? [] :
-            row.stage == "transcript" ? account.speechTranscriptionModels : analysis
-        let key = speech ? (row.id == "tts_audio" ? "narration.gemini.model" : "narration.gemini.model.youtube") : "analysis.gemini." + row.id
-        return CreditSettingsChoice(studio: studio, title: row.label, key: key, options: models.map { ($0, modelDisplayName($0)) })
     }
 
     private func modelBinding(_ row: VertexModelPolicy.ProjectModelRow) -> Binding<String> {

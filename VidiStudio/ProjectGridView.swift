@@ -73,7 +73,7 @@ struct ProjectGridView: View {
                                 openProjectConfiguration(project, studio: studio)
                             }
                         }
-                        ProjectAnalysisMenu(project: project, busy: busy, managedAnalysis: studio.managedAnalysisModel(for: project) != nil, hasApiKey: hasApiKey, apiKeyVerified: apiKeyVerified, aiProcessingBlocked: aiProcessingBlocked) { command in
+                        ProjectAnalysisMenu(project: project, busy: busy, hasApiKey: hasApiKey, apiKeyVerified: apiKeyVerified, aiProcessingBlocked: aiProcessingBlocked) { command in
                             process(project, command)
                         }
                         .disabled(project.integrityPlaceholder == true)

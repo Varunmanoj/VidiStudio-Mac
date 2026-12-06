@@ -113,7 +113,6 @@ struct SettingsView: View {
     @State private var searchHighlightColorRequest = 0
     @State private var expandedPromptStages: Set<String> = []
     @State private var finderExtensionEnabled = FIFinderSyncController.isExtensionEnabled
-    private let accountSection = "Account and billing"
     private var section: String { studio.settingsSection }
     private var sections: [String] {
         var sections = ["Appearance", "Projects", "Narration", "Gemini"]
@@ -190,40 +189,15 @@ struct SettingsView: View {
         }
     }
 
-    private func canOpenSection(_ item: String) -> Bool { item == accountSection || sections.contains(item) }
+    private func canOpenSection(_ item: String) -> Bool { sections.contains(item) }
 
     private var sidebarSelection: Binding<String?> {
         Binding(
-            get: { section == accountSection ? nil : section },
+            get: { section },
             set: { selected in
                 if let selected, sections.contains(selected) { studio.settingsSection = selected }
             }
         )
-    }
-
-    private var accountNavigation: some View {
-        let isSelected = section == accountSection
-        return VStack(spacing: 8) {
-            Divider()
-            Button { studio.settingsSection = accountSection } label: {
-                Label(accountSection, systemImage: "creditcard")
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 7)
-            }
-            .buttonStyle(.bordered)
-            .tint(isSelected ? Color(nsColor: .controlAccentColor) : nil)
-            .accessibilityIdentifier("settings-account-navigation")
-            .accessibilityAddTraits(isSelected ? .isSelected : [])
-            .contextMenu {
-                Toggle(isOn: Binding(get: { section == accountSection }, set: { _ in studio.settingsSection = accountSection })) {
-                    Label(accountSection, systemImage: "creditcard")
-                }
-            }
-        }
-        .padding(.horizontal, 12)
-        .padding(.bottom, 10)
-        .background(.bar)
     }
 
     var body: some View {
@@ -243,7 +217,6 @@ struct SettingsView: View {
             }
                 .listStyle(.sidebar)
                 .tint(Color(nsColor: .controlAccentColor))
-                .safeAreaInset(edge: .bottom, spacing: 0) { accountNavigation }
                 .navigationTitle("Settings")
                 .navigationSplitViewColumnWidth(min: 210, ideal: 240, max: 300)
         } detail: {
@@ -252,7 +225,6 @@ struct SettingsView: View {
             if studio.aiServiceIssue != nil && (section != "Gemini" || studio.settings.aiProvider != "vertex") {
                 AIServiceIssueBanner(studio: studio)
             }
-            if section == accountSection { AccountBillingSettings(settings: studio.settings) }
             if section == "About" { AboutSettingsView() }
             if section == "Help" { helpSection }
             if section == "Appearance" { appearanceSections }
@@ -284,7 +256,6 @@ struct SettingsView: View {
             if section == "Narration" {
                 Section {
                     Picker("Speech engine", selection: $studio.settings.ttsMode) {
-                        Label("Vidi Account", systemImage: "person.crop.circle").tag("vidi")
                         Label("Apple Voices", systemImage: "speaker.wave.2").tag("system")
                         Label("Piper Voices", systemImage: "waveform.circle").tag("piper")
                         Label("Gemini Voices", systemImage: "sparkles").tag("gemini")
@@ -292,7 +263,7 @@ struct SettingsView: View {
                         Label("ElevenLabs Voices", systemImage:"waveform").tag("elevenlabs")
                     }
                     .contextMenu {
-                        ForEach([("vidi", "Vidi Account", "person.crop.circle"), ("system", "Apple Voices", "speaker.wave.2"),
+                        ForEach([("system", "Apple Voices", "speaker.wave.2"),
                                  ("piper", "Piper Voices", "waveform.circle"), ("gemini", "Gemini Voices", "sparkles"),
                                  ("sarvam", "Sarvam Voices", "waveform"), ("elevenlabs", "ElevenLabs Voices", "waveform")], id: \.0) { option in
                             Toggle(option.1, systemImage: option.2, isOn: Binding(get: { studio.settings.ttsMode == option.0 },
@@ -325,9 +296,7 @@ struct SettingsView: View {
                 } header: { Text("Narration").accessibilityAddTraits(.isHeader).accessibilityHeading(.h2) }
                 if studio.settings.ttsMode == "sarvam" { SarvamVoiceSettingsView(studio: studio) }
                 if studio.settings.ttsMode == "elevenlabs" { ElevenLabsVoiceSettingsView(studio:studio) }
-                if studio.settings.ttsMode == "vidi" {
-                    Section("Vidi Account voices") { CreditNarrationProviderSettings(studio: studio) }
-                } else if studio.settings.ttsMode == "gemini" {
+                if studio.settings.ttsMode == "gemini" {
                     GeminiVoiceBrowser(studio: studio)
                 }
                 if studio.settings.usesCloudNarration { SummaryVoiceSettingsView(settings: $studio.settings) }

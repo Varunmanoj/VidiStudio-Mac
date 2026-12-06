@@ -1,3 +1,9 @@
+## 2026-12-06 — VidiStudio Account branch split, macOS 1.0.507 (507)
+
+Default source uses a personal Gemini API key and defaults to an on-device voice. Existing personal provider choices, local projects and historic result provenance are preserved. Firebase sign-in, credit-funded generation, account management and billing are retained on the VidiStudio-Account branch. The live desktop Help guide no longer includes account instructions.
+
+Signed Mac build replaced /Applications/VidiStudio.app and launched. All three extensions passed 1.0.507 (507), team continuity and registration checks. Source menu/UI parity passed. 73 focused source tests and 63 installed-engine/integration tests passed.
+
 ## 2026-12-06 — Windows editor startup, 1.0.506 (506)
 
 Windows prepares the project editor and its maximized layout before showing the new window. The Mac version advanced with Windows.

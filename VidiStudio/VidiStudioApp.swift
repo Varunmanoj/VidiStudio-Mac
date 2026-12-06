@@ -55,11 +55,8 @@ final class VidiStudioAppDelegate: NSObject, NSApplicationDelegate {
     }
     func applicationDidBecomeActive(_ notification: Notification) {
         menus.refresh()
-        BillingAccount.shared.startMonitoring()
-        Task { await BillingAccount.shared.perform("account-dashboard") }
     }
     func applicationWillTerminate(_ notification: Notification) {
-        BillingAccount.shared.stopMonitoring()
         menus.stop()
         if let textShortcutMonitor { NSEvent.removeMonitor(textShortcutMonitor) }
     }

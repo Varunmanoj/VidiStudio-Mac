@@ -4,15 +4,14 @@ import AppKit
 struct ProjectAnalysisMenu: View {
     let project: StudioProject
     let busy: Bool
-    var managedAnalysis = false
     var hasApiKey: Bool = true
     var apiKeyVerified: Bool? = nil
     var aiProcessingBlocked: Bool = false
     let perform: (String) -> Void
 
-    private var hasValidApiKey: Bool { !project.requiresLocalYouTubePlayback && (managedAnalysis || hasApiKey && apiKeyVerified != false && !aiProcessingBlocked) && ConnectivityService.shared.available(.gemini) }
+    private var hasValidApiKey: Bool { !project.requiresLocalYouTubePlayback && (hasApiKey && apiKeyVerified != false && !aiProcessingBlocked) && ConnectivityService.shared.available(.gemini) }
     private var isApiKeyInvalid: Bool { hasApiKey && apiKeyVerified == false }
-    private var aiBlockedHelp: String? { project.requiresLocalYouTubePlayback ? YouTubeVideo.privateAnalysisMessage : ConnectivityService.shared.reason(.gemini) ?? (managedAnalysis ? "Review the Vidi credit quote before starting." : aiProcessingBlocked ? "Gemini AI processing is paused after a quota or service error. Retry AI from the warning banner or open Gemini settings." : nil) }
+    private var aiBlockedHelp: String? { project.requiresLocalYouTubePlayback ? YouTubeVideo.privateAnalysisMessage : ConnectivityService.shared.reason(.gemini) ?? (aiProcessingBlocked ? "Gemini AI processing is paused after a quota or service error. Retry AI from the warning banner or open Gemini settings." : nil) }
 
     var body: some View {
         Menu("Analysis", systemImage: "sparkles") {
@@ -134,14 +133,7 @@ struct ProjectBrowserPage: View {
             .padding(.top, 20)
             .padding(.bottom, 14)
 
-            if !hasApiKey && !studio.settings.hasPersonalGeminiKey && BillingAccount.shared.needsSignInOrCredits {
-                AIAccountAccessNotice(account: BillingAccount.shared, openAISettings: openGeminiSettings) {
-                    SettingsSectionRequest.request("Account and billing")
-                    openSettings()
-                }
-                .padding(.horizontal, 20)
-                .padding(.bottom, 12)
-            } else if apiKeyVerified == false && !BillingAccount.shared.hasAvailableCredits && studio.settings.aiProvider != "vidi" {
+            if apiKeyVerified == false {
                 HStack(spacing: 12) {
                     Image(systemName: "exclamationmark.octagon.fill")
                         .font(.title2)
@@ -392,7 +384,7 @@ struct ProjectBrowserPage: View {
                 openProjectConfiguration(project, studio: studio)
             }
         }
-        ProjectAnalysisMenu(project: project, busy: busy, managedAnalysis: studio.managedAnalysisModel(for: project) != nil, hasApiKey: hasApiKey, apiKeyVerified: apiKeyVerified, aiProcessingBlocked: aiProcessingBlocked) { command in
+        ProjectAnalysisMenu(project: project, busy: busy, hasApiKey: hasApiKey, apiKeyVerified: apiKeyVerified, aiProcessingBlocked: aiProcessingBlocked) { command in
             process(project, command)
         }
         .disabled(project.integrityPlaceholder == true)

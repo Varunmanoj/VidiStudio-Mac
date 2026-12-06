@@ -371,7 +371,7 @@ struct InspectorAIProcessing: View {
     }
 
     private func providerChoices(_ result: SavedLanguageResult, task: String) -> some View {
-        ForEach(SavedAIProvider.allCases, id: \.rawValue) { provider in
+        ForEach(SavedAIProvider.allCases.filter { $0 != .vidi }, id: \.rawValue) { provider in
             let selected = provider.rawValue == (result.aiProcessing?[task]?.provider ?? "unknown")
             Button(provider.title, systemImage: selected ? "checkmark" : "tag") {
                 guard !selected, canAssign(result, task: task) else { return }

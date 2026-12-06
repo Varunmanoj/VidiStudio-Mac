@@ -149,8 +149,7 @@ final class EditorShortcutActions {
     var hasApiKey = false
     var apiKeyVerified: Bool? = nil
     var aiProcessingBlocked = false
-    var managedAnalysisReady = false
-    var hasValidApiKey: Bool { (managedAnalysisReady || hasApiKey && apiKeyVerified != false && !aiProcessingBlocked) && ConnectivityService.shared.available(.gemini) }
+    var hasValidApiKey: Bool { (hasApiKey && apiKeyVerified != false && !aiProcessingBlocked) && ConnectivityService.shared.available(.gemini) }
     var vertexEnabled = false
     var youtubeProject = false
     @ObservationIgnored var youtubeHandler: ((String) -> Void)?
