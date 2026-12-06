@@ -1,3 +1,11 @@
+## 2026-12-06 — macOS 1.0.507 GitHub prerelease
+
+Released from `c6c7e5c` at [v1.0.507](https://github.com/Varunmanoj/VidiStudio-Mac/releases/tag/v1.0.507). The locally archived Apple Silicon DMG and ZIP, installation notes, checksums and Mach-O compatibility report are under `dist/release/1.0.507/`. GitHub reports matching sizes and SHA-256 digests, and both installer URLs respond without authentication.
+
+The DMG verified and mounted read-only. Both exports passed strict signatures, app and extension version 1.0.507 build 507, team LLVWNNUV26, and packaged engine health checks. The 252-image macOS minimum audit passed at 26.4. The installed app and three registered extensions matched the release version, and Spotlight reported one discoverable app. The GitHub evaluation exports are unnotarized.
+
+The public download page and desktop Help use the release links from website commit `fe90964`. Desktop and mobile browser checks covered the version labels and links. The account branch advanced to the same app version in `e07557e`, with paired menu/layout checks and 101 tests passing.
+
 ## 2026-12-06 — VidiStudio Account branch split, macOS 1.0.507 (507)
 
 Default source uses a personal Gemini API key and defaults to an on-device voice. Existing personal provider choices, local projects and historic result provenance are preserved. Firebase sign-in, credit-funded generation, account management and billing are retained on the VidiStudio-Account branch. The live desktop Help guide no longer includes account instructions.
