@@ -2,7 +2,7 @@
 
 Default source uses a personal Gemini API key and defaults to an on-device voice. Existing personal provider choices, local projects and historic result provenance are preserved. Firebase sign-in, credit-funded generation, account management and billing are retained on the VidiStudio-Account branch. The live desktop Help guide no longer includes account instructions.
 
-Signed Mac build replaced /Applications/VidiStudio.app and launched. All three extensions passed 1.0.507 (507), team continuity and registration checks. Source menu/UI parity passed. 73 focused source tests and 63 installed-engine/integration tests passed.
+Signed Mac build replaced /Applications/VidiStudio.app and launched. All three extensions passed 1.0.507 (507), team continuity and registration checks. Source menu/UI parity passed. The installed native Help window showed the published guide and personal API-key and temporary files chapter without the account section. 73 focused source tests and 63 installed-engine/integration tests passed.
 
 ## 2026-12-06 — Windows editor startup, 1.0.506 (506)
 
