@@ -1,3 +1,9 @@
+## 2026-12-09 — Windows location keyboard shortcut, synchronized Mac 1.0.510 (510)
+
+Windows New Project scopes Shift+F10 to the focused Choose Project Location button and gives keyboard focus to the existing context menu. The Mac control continues to use its native contextual menu.
+
+Installed and launched the signed public Mac 1.0.510 build. The app, Safari, Share and Finder bundles report 1.0.510 (510) under team LLVWNNUV26. Extension continuity, entitlements and one current registration per extension passed. Spotlight and LaunchServices report only `/Applications/VidiStudio.app`. The installed engine passed both local media workflow and system speech tests. The matched public and Account source pairs passed 101 and 103 menu/layout tests per checkout, respectively.
+
 ## 2026-12-09 — Per-project folder chooser, macOS 1.0.509 (509)
 
 New Project offers Choose Project Location for a local video or YouTube project. The attached native folder picker stages the parent folder for the current dialog. The button and row context action share availability and picker behavior. The app remembers successfully created external projects in All Projects. The selected parent passes to the engine without overwriting the default library setting.
