@@ -1,3 +1,11 @@
+## 2026-12-09 — macOS 1.0.510 GitHub prerelease
+
+Published the Apple Silicon evaluation build from `3aa5ec0`. The DMG and ZIP, installation notes, SHA-256 checksums and Mach-O audit are archived in `dist/release/1.0.510/`. [GitHub v1.0.510](https://github.com/Varunmanoj/VidiStudio-Mac/releases/tag/v1.0.510)
+
+The read-only DMG and extracted ZIP passed strict signature checks, packaged engine health, and version/build 1.0.510 (510) for the app and Safari, Share and Finder extensions. Signing team LLVWNNUV26 matches the installed app. The 252-image compatibility audit passed at macOS 26.4. The installed extensions passed current-registration checks and Spotlight returned one app. GitHub sizes and digests matched the local files, and full anonymous downloads matched the installer checksums. The evaluation installers are unnotarized.
+
+Cloudflare deployed website commit `2765b66` to production in `5dc1b6e8-7a00-4318-8fcd-6b410e6bf921`. The live landing and Downloads pages passed desktop and mobile checks for the three installers and both version labels. Both desktop Help views passed the installation-link and New Project navigation and search checks.
+
 ## 2026-12-09 — Windows location keyboard shortcut, synchronized Mac 1.0.510 (510)
 
 Windows New Project scopes Shift+F10 to the focused Choose Project Location button and gives keyboard focus to the existing context menu. The Mac control continues to use its native contextual menu.
