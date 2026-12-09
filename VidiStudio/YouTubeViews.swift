@@ -59,7 +59,7 @@ extension StudioModel {
         return alert.runModal() == .alertSecondButtonReturn && !busy
     }
 
-    func openYouTubeVideo(_ video: YouTubeVideo, name: String? = nil, reuseExisting: Bool = true,
+    func openYouTubeVideo(_ video: YouTubeVideo, name: String? = nil, reuseExisting: Bool = true, projectLocation: URL? = nil,
                           completion: @escaping (StudioProject?) -> Void) {
         do {
             try video.requireAvailable()
@@ -73,7 +73,7 @@ extension StudioModel {
             }
             let metadata = try temporaryYouTubeFile(try JSONEncoder().encode(video), extension: "json")
             let nameArgument = name.map { ["--name", $0] } ?? []
-            execute("import-youtube", extra: ["--url", video.url, "--library", settings.libraryPath, "--youtube-metadata", metadata.path] + nameArgument,
+            execute("import-youtube", extra: ["--url", video.url, "--library", projectLocation?.path ?? settings.libraryPath, "--youtube-metadata", metadata.path] + nameArgument,
                     cleanupURL: metadata, completion: completion)
         } catch { self.error = error.localizedDescription; completion(nil) }
     }

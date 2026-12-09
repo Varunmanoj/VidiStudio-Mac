@@ -1,3 +1,15 @@
+## 2026-12-09 — Per-project folder chooser, macOS 1.0.509 (509)
+
+New Project offers Choose Project Location for a local video or YouTube project. The attached native folder picker stages the parent folder for the current dialog. The button and row context action share availability and picker behavior. The app remembers successfully created external projects in All Projects. The selected parent passes to the engine without overwriting the default library setting.
+
+Installed and launched the signed 1.0.509 (509) app with matching Safari, Share and Finder extensions and one installed registration each under signing team LLVWNNUV26. Spotlight and LaunchServices show one app path. Native Mac testing verified the accessibility label, selected path, folder-picker cancellation, creation under a different parent with its source video, discovery in All Projects after relaunch, and the enabled location button in a 760-point compact window. A follow-up installed-app test opened the context menu from the location button, activated Choose Project Location with the keyboard, and selected a temporary parent. New Project displayed the chosen path and returned focus to the location button. Reopening from the context menu and canceling preserved that staged location. Two installed-engine tests covered local import/export and system speech. The public and Account source pairs passed 100 and 102 menu/layout tests per checkout, respectively. The Mac and Windows Help views passed local browser search and chapter navigation with the new instructions. These Help edits are local.
+
+## 2026-12-09 — Windows New Project video picker, synchronized Mac 1.0.508
+
+Windows New Project restores the existing local video chooser, file status, preview, and details. The Windows companion returns to its prior 544-DIP height so the basic local form can show the restored controls. The Mac New Project implementation and the existing website Help instructions already describe and expose the same action.
+
+Built and installed the public Mac 1.0.508 (508) build with `script/build_and_run.sh --verify` from a matched public source pair. The signed app and Safari, Share, and Finder extensions all report 1.0.508 (508), with signing continuity under team LLVWNNUV26, verified entitlements, and one installed PlugInKit registration per extension. Spotlight and LaunchServices each show only `/Applications/VidiStudio.app`. The two installed-engine tests passed for local import/export and system speech. Both public checkouts passed 99 menu/layout tests each, and both Account checkouts passed 101 each. The locked Mac console prevented inspection of the New Project sheet.
+
 ## 2026-12-06 — macOS 1.0.507 GitHub prerelease
 
 Released from `c6c7e5c` at [v1.0.507](https://github.com/Varunmanoj/VidiStudio-Mac/releases/tag/v1.0.507). The locally archived Apple Silicon DMG and ZIP, installation notes, checksums and Mach-O compatibility report are under `dist/release/1.0.507/`. GitHub reports matching sizes and SHA-256 digests, and both installer URLs respond without authentication.

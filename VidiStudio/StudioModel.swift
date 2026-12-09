@@ -2580,7 +2580,8 @@ final class StudioModel {
     }
 
     @discardableResult
-    func importVideo(at url: URL, asCloud: Bool = false, smallerAICopy: Bool = false, cloudSizeApproved: Bool = false, completion: ((StudioProject?) -> Void)? = nil) -> Bool {
+    func importVideo(at url: URL, asCloud: Bool = false, smallerAICopy: Bool = false, cloudSizeApproved: Bool = false,
+                     projectLocation: URL? = nil, completion: ((StudioProject?) -> Void)? = nil) -> Bool {
         guard !busy else { return false }
         var candidate = url
         let cloudApproved = asCloud && cloudSizeApproved && (try? LocalVideoFilePolicy.size(at: candidate)).map { $0 <= LocalVideoFilePolicy.maximumCloudSizeBytes } == true
@@ -2599,7 +2600,7 @@ final class StudioModel {
         }
         execute(
             upload ? "cloud-create" : "import-video",
-            extra: ["--video", candidate.path, "--library", settings.libraryPath] + (choice == .reduce ? ["--smaller-ai-copy"] : []),
+            extra: ["--video", candidate.path, "--library", projectLocation?.path ?? settings.libraryPath] + (choice == .reduce ? ["--smaller-ai-copy"] : []),
             project: nil,
             completion: completion
         )
@@ -2671,19 +2672,28 @@ final class StudioModel {
     static func youtubeVideoID(from rawURL: String) -> String? {
         VidiStudioShareLink.youtubeVideoID(from: rawURL)
     }
-    func chooseProjectLibrary() {
-        guard !busy else { return }
+    private func projectLocationPanel(startingAt folder: URL) -> NSOpenPanel {
         let panel = NSOpenPanel()
         panel.canChooseDirectories = true
         panel.canChooseFiles = false
         panel.canCreateDirectories = true
         panel.allowsMultipleSelection = false
         panel.prompt = "Choose Project Folder"
+        var isDirectory: ObjCBool = false
+        panel.directoryURL = FileManager.default.fileExists(atPath: folder.path, isDirectory: &isDirectory) && isDirectory.boolValue
+            ? folder : folder.deletingLastPathComponent()
+        return panel
+    }
+
+    func pickProjectLocation(startingAt folder: URL, attachedTo sheet: NSWindow) async -> URL? {
+        let panel = projectLocationPanel(startingAt: folder)
+        return await panel.beginSheetModal(for: sheet) == .OK ? panel.url?.standardizedFileURL : nil
+    }
+
+    func chooseProjectLibrary() {
+        guard !busy else { return }
+        let panel = projectLocationPanel(startingAt: URL(fileURLWithPath: settings.libraryPath, isDirectory: true))
         panel.message = "Choose the folder where new VidiStudio projects will be created."
-        let current = URL(fileURLWithPath: settings.libraryPath)
-        panel.directoryURL = FileManager.default.fileExists(atPath: current.path)
-            ? current
-            : current.deletingLastPathComponent()
         if panel.runModal() == .OK, let url = panel.url {
             settings.libraryPath = url.standardizedFileURL.path
         }
@@ -3020,10 +3030,7 @@ final class StudioModel {
                 var visibility = ProjectListVisibility()
                 visibility.restore(folder)
                 removedProjectFolders = visibility.removedFolders
-                var recent = UserDefaults.standard.stringArray(forKey: "recentProjectFolders") ?? []
-                recent.removeAll { ProjectFolderIdentity.normalize(URL(fileURLWithPath: $0)) == folder }
-                recent.insert(folder.path, at: 0)
-                UserDefaults.standard.set(Array(recent.prefix(50)), forKey: "recentProjectFolders")
+                rememberProjectFolder(folder)
                 projects.removeAll { $0.id == p.id }; projects.insert(p, at: 0); selectedID = p.id
                 refreshProjectIntegrity(for: p.id)
                 return p
@@ -3032,6 +3039,13 @@ final class StudioModel {
             }
         }
         return nil
+    }
+
+    private func rememberProjectFolder(_ folder: URL) {
+        var recent = UserDefaults.standard.stringArray(forKey: "recentProjectFolders") ?? []
+        recent.removeAll { ProjectFolderIdentity.normalize(URL(fileURLWithPath: $0)) == folder }
+        recent.insert(folder.path, at: 0)
+        UserDefaults.standard.set(Array(recent.prefix(50)), forKey: "recentProjectFolders")
     }
     func loadGeminiModels() {
         guard settings.aiProvider != "vertex" else { return }
@@ -3897,7 +3911,22 @@ final class StudioModel {
             narratingTotalCount = 0
             narratingQueueIDs = []
             process = nil
+            let newProjectFolder: URL?
+            if (command == "import-video" || command == "import-youtube"), let path = completedProjectPath,
+               task.terminationStatus == 0, !operationWasCancelled, !completionFailed, !connectionWatch.interrupted, importIssue == nil {
+                let folder = ProjectFolderIdentity.normalize(URL(fileURLWithPath: path, isDirectory: true))
+                let defaultLocation = ProjectFolderIdentity.normalize(URL(fileURLWithPath: settings.libraryPath, isDirectory: true))
+                if folder.deletingLastPathComponent().path != defaultLocation.path, Self.loadProject(at: folder) != nil {
+                    rememberProjectFolder(folder)
+                }
+                newProjectFolder = folder
+            } else {
+                newProjectFolder = nil
+            }
             reload()
+            if let newProjectFolder, let project = projects.first(where: { $0.folder?.path == newProjectFolder.path }) {
+                selectedID = project.id
+            }
             videoPreparationActivity = nil
             if connectionWatch.interrupted && !staleKeyCheck {
                 reportIssue(UserFacingIssue(title: "Connection Interrupted", message: "The connection did not recover within 30 seconds. Connect to the internet and try again. Completed results remain saved."), context: command)
@@ -3942,7 +3971,8 @@ final class StudioModel {
                     : .failed(self.error ?? UserFacingIssue.engineCheck.message)
             }
             let completedProject = completedProjectPath.flatMap { path in
-                projects.first(where: { $0.folder?.path == path })
+                let projectPath = newProjectFolder?.path ?? path
+                return projects.first(where: { $0.folder?.path == projectPath })
             } ?? (target.flatMap { t in projects.first(where: { $0.id == t.id }) })
             if command == "cloud-delete-project-video" {
                 completion?(task.terminationStatus == 0 && !operationWasCancelled && !connectionWatch.interrupted ? target : nil)

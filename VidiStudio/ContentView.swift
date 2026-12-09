@@ -45,10 +45,14 @@ private struct NewProjectView: View {
     @State private var assets = ImportAssetSelection()
     @State private var showingAssetImport = false
     @State private var createdProject: StudioProject?
+    @State private var projectLocation: URL
+    @State private var choosingProjectLocation = false
+    @FocusState private var projectLocationChooserFocused: Bool
 
     init(studio: StudioModel) {
         self.studio = studio
         _source = State(initialValue: studio.newProjectSource)
+        _projectLocation = State(initialValue: URL(fileURLWithPath: studio.settings.libraryPath, isDirectory: true))
     }
     @State private var videoURL: URL?
     @State private var choosingVideo = false
@@ -65,17 +69,21 @@ private struct NewProjectView: View {
     }
 
     private var canCreate: Bool {
-        if choosingVideo { return false }
+        if choosingVideo || choosingProjectLocation { return false }
         if source != .youtube { return videoURL != nil }
         guard let video = youtubePreview?.video, ConnectivityService.shared.available(.youtube) else { return false }
         return ["public", "unlisted"].contains(video.visibility)
     }
 
     private var chooseVideoTitle: String { videoURL == nil ? "Choose Video…" : "Choose Different Video…" }
+    private let chooseProjectLocationTitle = "Choose Project Location…"
+    private var canChooseProjectLocation: Bool {
+        !choosingProjectLocation && !choosingVideo && !studio.busy && createdProject == nil
+    }
 
     private var preferredHeight: CGFloat {
         if source == .youtube { return 640 }
-        return assetMode == .existing ? 700 : 480
+        return assetMode == .existing ? 700 : 560
     }
 
     private func sourcePicker(_ options: [NewProjectSource], selection: Binding<NewProjectSource>) -> some View {
@@ -249,6 +257,30 @@ private struct NewProjectView: View {
             }
 
             Section {
+                HStack(spacing: 12) {
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text("Project location")
+                        Text(projectLocation.path)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .textSelection(.enabled)
+                            .accessibilityIdentifier("new-project-location")
+                    }
+                    Spacer(minLength: 0)
+                    Button(chooseProjectLocationTitle, systemImage: "folder", action: chooseProjectLocation)
+                        .accessibilityLabel(chooseProjectLocationTitle)
+                        .accessibilityIdentifier("new-project-choose-location")
+                        .focused($projectLocationChooserFocused)
+                        .disabled(!canChooseProjectLocation)
+                }
+                .contextMenu {
+                    Button(chooseProjectLocationTitle, systemImage: "folder", action: chooseProjectLocation)
+                        .disabled(!canChooseProjectLocation)
+                }
+            }
+
+            Section {
                 if creatingCopy {
                     AICopyProgressView(studio: studio)
                 }
@@ -323,7 +355,7 @@ private struct NewProjectView: View {
     }
 
     private func chooseVideo() {
-        guard !choosingVideo, let keyWindow = NSApp.keyWindow else { return }
+        guard !choosingVideo, !choosingProjectLocation, let keyWindow = NSApp.keyWindow else { return }
         let sheet = keyWindow.attachedSheet ?? keyWindow
         choosingVideo = true
         Task { @MainActor in
@@ -350,6 +382,22 @@ private struct NewProjectView: View {
         }
     }
 
+    private func chooseProjectLocation() {
+        guard canChooseProjectLocation, let keyWindow = NSApp.keyWindow else { return }
+        let sheet = keyWindow.attachedSheet ?? keyWindow
+        choosingProjectLocation = true
+        Task { @MainActor in
+            defer {
+                choosingProjectLocation = false
+                if sheet.isVisible { projectLocationChooserFocused = true }
+            }
+            guard let folder = await studio.pickProjectLocation(startingAt: projectLocation, attachedTo: sheet),
+                  sheet.isVisible else { return }
+            projectLocation = folder
+            AccessibilityNotification.Announcement("Project location: \(folder.path)").post()
+        }
+    }
+
     private func createProject(combine: Bool) {
         guard canCreate else { return }
         let finished: (StudioProject?) -> Void = { project in
@@ -361,10 +409,10 @@ private struct NewProjectView: View {
         switch source {
         case .videoFile:
             guard let videoURL else { return }
-            if !studio.importVideo(at: videoURL, smallerAICopy: smallerAICopy, completion: finished) { creatingCopy = false }
+            if !studio.importVideo(at: videoURL, smallerAICopy: smallerAICopy, projectLocation: projectLocation, completion: finished) { creatingCopy = false }
         case .youtube:
             guard let youtubePreview else { return }
-            studio.openYouTubeVideo(youtubePreview.video, reuseExisting: false, completion: finished)
+            studio.openYouTubeVideo(youtubePreview.video, reuseExisting: false, projectLocation: projectLocation, completion: finished)
         }
     }
 
