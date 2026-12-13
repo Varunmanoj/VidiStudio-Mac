@@ -140,6 +140,7 @@ struct VidiStudioApp: App {
             }.background(MainWindowLifetime().frame(width: 0, height: 0))
         }
         Settings { SettingsView(studio: studio, openProjects: openProjects) }
+            .windowResizability(.contentMinSize)
             .windowToolbarStyle(.unifiedCompact)
             .defaultSize(width: 980, height: 740)
     }

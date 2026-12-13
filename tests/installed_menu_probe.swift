@@ -79,8 +79,14 @@ guard CommandLine.arguments.count >= 3, AXIsProcessTrusted(),
       let app = NSRunningApplication.runningApplications(withBundleIdentifier: "Varunmanojkumar.VidiStudio").first else {
     fail("Start VidiStudio and grant the test runner Accessibility access.")
 }
-app.activate(options: [])
+// Only inspect the app that owns the displayed menu bar. SwiftUI's
+// focused command set changes when another window takes the foreground.
+func requireForeground() {
+    guard app.isActive else { fail("VidiStudio lost foreground focus during the menu check") }
+}
+if !app.isActive { app.activate(options: []) }
 pause(0.8)
+requireForeground()
 let process = AXUIElementCreateApplication(app.processIdentifier)
 guard let bar = attribute(process, kAXMenuBarAttribute) else { fail("Could not read menu bar") }
 let roots = children(bar as! AXUIElement)
@@ -106,9 +112,11 @@ if ["--section", "--gallery"].contains(CommandLine.arguments[1]) {
 let menuPath = CommandLine.arguments.dropFirst(2)
 let allowsEmptyMenu = menuPath.first == "--allow-empty"
 for name in menuPath.dropFirst(allowsEmptyMenu ? 1 : 0) {
+    requireForeground()
     guard let item = items.first(where: {title($0) == name}),
           AXUIElementPerformAction(item, kAXPressAction as CFString) == .success else { fail("Cannot open "+name) }
     pause(0.7)
+    requireForeground()
     if children(item).first.map(frame)?.height ?? 0 == 0 {
         // AXPress can finish dismissing a previously tracked menu. Retry only
         // when there is no displayed menu, never when its contents differ.
@@ -119,6 +127,7 @@ for name in menuPath.dropFirst(allowsEmptyMenu ? 1 : 0) {
     openMenus.append(menu)
     items = children(menu)
 }
+requireForeground()
 let bounds = frame(openMenus.last!)
 if allowsEmptyMenu, !items.contains(where: { !title($0).isEmpty }) {
     let result = try JSONSerialization.data(withJSONObject: ["menus": roots.map(title), "rows": [], "labels": []])
@@ -132,6 +141,7 @@ capture.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
 capture.arguments = ["-x","-R"+[bounds.minX,bounds.minY,bounds.width,bounds.height].map { String(Int($0.rounded())) }.joined(separator: ","),path]
 try capture.run()
 capture.waitUntilExit()
+requireForeground()
 guard capture.terminationStatus == 0 else { fail("Menu capture failed") }
 let rows: [[String: Any]] = items.compactMap { item in
     let rect = frame(item)

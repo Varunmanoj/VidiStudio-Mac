@@ -6,13 +6,16 @@ import Observation
 @MainActor @Observable
 final class DeveloperKeyVerification {
     static let shared = DeveloperKeyVerification()
+    static let openAI = DeveloperKeyVerification(identifier: "verifiedOpenAIKey")
+    private let identifier: String
     private let defaults: UserDefaults
     private var verified: Data?
     private(set) var revision = UUID()
 
-    init(defaults: UserDefaults = .standard) {
+    init(defaults: UserDefaults = .standard, identifier: String = "verifiedGeminiDeveloperKey") {
+        self.identifier = identifier
         self.defaults = defaults
-        verified = defaults.data(forKey: "verifiedGeminiDeveloperKey")
+        verified = defaults.data(forKey: identifier)
     }
 
     private func fingerprint(_ key: String) -> Data? {
@@ -28,13 +31,13 @@ final class DeveloperKeyVerification {
     @discardableResult func invalidate() -> UUID {
         revision = UUID()
         verified = nil
-        defaults.removeObject(forKey: "verifiedGeminiDeveloperKey")
+        defaults.removeObject(forKey: identifier)
         return revision
     }
 
     func accept(_ key: String, revision: UUID) {
         guard revision == self.revision, let fingerprint = fingerprint(key) else { return }
         verified = fingerprint
-        defaults.set(fingerprint, forKey: "verifiedGeminiDeveloperKey")
+        defaults.set(fingerprint, forKey: identifier)
     }
 }

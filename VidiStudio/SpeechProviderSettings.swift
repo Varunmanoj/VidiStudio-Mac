@@ -74,13 +74,14 @@ struct SarvamCatalog: Decodable {
 
 extension StudioSettings {
     var isGeminiNarration: Bool { currentNarrationEngine == "gemini" }
-    var usesCloudNarration: Bool { ["gemini", "sarvam", "elevenlabs"].contains(ttsMode) }
+    var usesCloudNarration: Bool { ["gemini", "openai", "sarvam", "elevenlabs"].contains(ttsMode) }
     var elevenlabsApiKey: String { KeychainStore.elevenlabs.read() ?? "" }
     var narrationService: OnlineService? {
         switch currentNarrationEngine {
         case "elevenlabs": .elevenlabs
         case "sarvam": .sarvam
         case "gemini": .gemini
+        case "openai": .openai
         default: nil
         }
     }

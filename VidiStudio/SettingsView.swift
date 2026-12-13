@@ -255,26 +255,29 @@ struct SettingsView: View {
             if section == "Gemini" { GeminiAPISettingsView(studio: studio) }
             if section == "Narration" {
                 Section {
-                    Picker("Speech engine", selection: $studio.settings.ttsMode) {
+                    ProviderChoice(title: "Video source", id: "narration-source", value: $studio.voiceSettingsSource,
+                                   options: [("local", "Local video"), ("youtube", "YouTube video")], icon: "film")
+                    Picker("Speech engine", selection: $studio.voiceSettings.ttsMode) {
                         Label("Apple Voices", systemImage: "speaker.wave.2").tag("system")
                         Label("Piper Voices", systemImage: "waveform.circle").tag("piper")
                         Label("Gemini Voices", systemImage: "sparkles").tag("gemini")
+                        Label("OpenAI Voices", systemImage: "waveform").tag("openai")
                         Label("Sarvam Voices", systemImage: "waveform").tag("sarvam")
                         Label("ElevenLabs Voices", systemImage:"waveform").tag("elevenlabs")
                     }
                     .contextMenu {
                         ForEach([("system", "Apple Voices", "speaker.wave.2"),
                                  ("piper", "Piper Voices", "waveform.circle"), ("gemini", "Gemini Voices", "sparkles"),
-                                 ("sarvam", "Sarvam Voices", "waveform"), ("elevenlabs", "ElevenLabs Voices", "waveform")], id: \.0) { option in
-                            Toggle(option.1, systemImage: option.2, isOn: Binding(get: { studio.settings.ttsMode == option.0 },
-                                set: { if $0 { studio.settings.ttsMode = option.0 } }))
+                                 ("openai", "OpenAI Voices", "waveform"), ("sarvam", "Sarvam Voices", "waveform"), ("elevenlabs", "ElevenLabs Voices", "waveform")], id: \.0) { option in
+                            Toggle(option.1, systemImage: option.2, isOn: Binding(get: { studio.voiceSettings.ttsMode == option.0 },
+                                set: { if $0 { studio.voiceSettings.ttsMode = option.0 } }))
                         }
                     }
-                    Picker("Narration during playback", selection: $studio.settings.narrationPlayback) {
+                    Picker("Narration during playback", selection: $studio.voiceSettings.narrationPlayback) {
                         Label("Play synthesized narration", systemImage: "play.circle").tag("generated")
                         Label("Preview segment text with the selected voice", systemImage: "text.bubble").tag("device")
                     }
-                    .disabled(studio.settings.usesCloudNarration)
+                    .disabled(studio.voiceSettings.usesCloudNarration)
                     SettingsSoundRow(title: "Sound when narration is off", resource: "Boink3",
                         identifier: "narration-off-sound", menuIdentifier: "narration-off-sound-menu",
                         enabled: $studio.settings.soundWhenNarrationOff, preview: soundPreview)
@@ -294,43 +297,44 @@ struct SettingsView: View {
                         identifier: "timing-validation-sound", menuIdentifier: "timing-validation-sound-menu",
                         enabled: $studio.settings.soundWhenTimingInvalid, preview: soundPreview)
                 } header: { Text("Narration").accessibilityAddTraits(.isHeader).accessibilityHeading(.h2) }
-                if studio.settings.ttsMode == "sarvam" { SarvamVoiceSettingsView(studio: studio) }
-                if studio.settings.ttsMode == "elevenlabs" { ElevenLabsVoiceSettingsView(studio:studio) }
-                if studio.settings.ttsMode == "gemini" {
+                if studio.voiceSettings.ttsMode == "openai" { OpenAIVoiceSettings(studio: studio) }
+                if studio.voiceSettings.ttsMode == "sarvam" { SarvamVoiceSettingsView(studio: studio) }
+                if studio.voiceSettings.ttsMode == "elevenlabs" { ElevenLabsVoiceSettingsView(studio:studio) }
+                if studio.voiceSettings.ttsMode == "gemini" {
                     GeminiVoiceBrowser(studio: studio)
                 }
-                if studio.settings.usesCloudNarration { SummaryVoiceSettingsView(settings: $studio.settings) }
-                if studio.settings.ttsMode == "piper" {
+                if studio.voiceSettings.usesCloudNarration { SummaryVoiceSettingsView(settings: $studio.voiceSettings) }
+                if studio.voiceSettings.ttsMode == "piper" {
                     Section {
-                        speechSlider("Speech rate", value: $studio.settings.systemSpeechRate, range: 0.5...2.0)
-                        speechSlider("Pitch", value: $studio.settings.systemSpeechPitch, range: 0.5...2.0)
-                        speechSlider("Speech volume", value: $studio.settings.systemSpeechVolume, range: 0...1.0)
+                        speechSlider("Speech rate", value: $studio.voiceSettings.systemSpeechRate, range: 0.5...2.0)
+                        speechSlider("Pitch", value: $studio.voiceSettings.systemSpeechPitch, range: 0.5...2.0)
+                        speechSlider("Speech volume", value: $studio.voiceSettings.systemSpeechVolume, range: 0...1.0)
                         Button("Restore Defaults", systemImage: "arrow.counterclockwise") {
-                            studio.settings.restoreSystemSpeechDefaults()
+                            studio.voiceSettings.restoreSystemSpeechDefaults()
                         }
                         .accessibilityHint("Restores speech rate, pitch, and volume to their original values")
                         .contextMenu {
-                            Button("Restore Defaults") { studio.settings.restoreSystemSpeechDefaults() }
+                            Button("Restore Defaults") { studio.voiceSettings.restoreSystemSpeechDefaults() }
                                 .accessibilityIdentifier("restore-speech-defaults-menu")
                         }
                     } header: { Text("Voice controls").accessibilityAddTraits(.isHeader).accessibilityHeading(.h2) }
-                    PiperVoiceSettingsView(settings: $studio.settings)
+                    PiperVoiceSettingsView(settings: $studio.voiceSettings)
                 }
-                if studio.settings.ttsMode == "system" {
+                if studio.voiceSettings.ttsMode == "system" {
                     Section {
-                        speechSlider("Speech rate", value: $studio.settings.systemSpeechRate, range: 0.5...2.0)
-                        speechSlider("Pitch", value: $studio.settings.systemSpeechPitch, range: 0.5...2.0)
-                        speechSlider("Speech volume", value: $studio.settings.systemSpeechVolume, range: 0...1.0)
+                        speechSlider("Speech rate", value: $studio.voiceSettings.systemSpeechRate, range: 0.5...2.0)
+                        speechSlider("Pitch", value: $studio.voiceSettings.systemSpeechPitch, range: 0.5...2.0)
+                        speechSlider("Speech volume", value: $studio.voiceSettings.systemSpeechVolume, range: 0...1.0)
                         Button("Restore Defaults", systemImage: "arrow.counterclockwise") {
-                            studio.settings.restoreSystemSpeechDefaults()
+                            studio.voiceSettings.restoreSystemSpeechDefaults()
                         }
                         .accessibilityHint("Restores speech rate, pitch, and volume to their original values")
                         .contextMenu {
-                            Button("Restore Defaults") { studio.settings.restoreSystemSpeechDefaults() }
+                            Button("Restore Defaults") { studio.voiceSettings.restoreSystemSpeechDefaults() }
                                 .accessibilityIdentifier("restore-speech-defaults-menu")
                         }
                     } header: { Text("Voice controls").accessibilityAddTraits(.isHeader).accessibilityHeading(.h2) }
-                    SystemVoiceBrowser(settings: $studio.settings)
+                    SystemVoiceBrowser(settings: $studio.voiceSettings)
                 }
 
             }
@@ -444,18 +448,18 @@ struct SettingsView: View {
         .onChange(of: studio.settingsSection) { _, updated in
             if !canOpenSection(updated) { studio.settingsSection = "Appearance" }
         }
-        .onChange(of: ConnectivityService.shared.state(studio.settings.narrationService ?? .gemini)) { _, _ in
-            ConnectivityService.shared.warnVoiceSelection(studio.settings.narrationService)
+        .onChange(of: ConnectivityService.shared.state(studio.voiceSettings.narrationService ?? .gemini)) { _, _ in
+            ConnectivityService.shared.warnVoiceSelection(studio.voiceSettings.narrationService)
         }
-        .onChange(of: studio.settings.ttsMode) { _, mode in
-            ConnectivityService.shared.warnVoiceSelection(studio.settings.narrationService)
+        .onChange(of: studio.voiceSettings.ttsMode) { _, mode in
+            ConnectivityService.shared.warnVoiceSelection(studio.voiceSettings.narrationService)
             guard mode == "piper" else { return }
             let manager = PiperVoiceManager.shared
             manager.refresh()
-            if studio.settings.piperVoice.isEmpty,
+            if studio.voiceSettings.piperVoice.isEmpty,
                !manager.downloadedVoices.isEmpty,
                let first = manager.downloadedVoices.first {
-                studio.settings.piperVoice = first.id
+                studio.voiceSettings.piperVoice = first.id
             }
         }
         .onAppear {
@@ -596,14 +600,14 @@ struct SettingsView: View {
         Section {
             Toggle("Developer mode", isOn: developerMode)
                 .accessibilityIdentifier("settings-developer-mode")
-                .accessibilityHint(studio.settings.hasPersonalGeminiKey
+                .accessibilityHint((studio.settings.hasPersonalGeminiKey || studio.openAIReady)
                     ? "Shows project configuration controls, Developer prompts, and advanced tool paths"
-                    : "Requires a personal Gemini API key")
+                    : "Requires an AI provider key")
                 .contextMenu {
                     Toggle(isOn: developerMode) { Label("Developer mode", systemImage: "hammer") }
-                        .disabled(!studio.settings.hasPersonalGeminiKey)
+                        .disabled(!(studio.settings.hasPersonalGeminiKey || studio.openAIReady))
                 }
-                .disabled(!studio.settings.hasPersonalGeminiKey)
+                .disabled(!(studio.settings.hasPersonalGeminiKey || studio.openAIReady))
         } header: {
             Text("Advanced").accessibilityAddTraits(.isHeader).accessibilityHeading(.h2)
         } footer: {
@@ -613,7 +617,7 @@ struct SettingsView: View {
     private var developerMode: Binding<Bool> {
         Binding(
             get: { studio.settings.developerModeEnabled },
-            set: { studio.settings.developerMode = $0 && studio.settings.hasPersonalGeminiKey }
+            set: { studio.settings.developerMode = $0 && (studio.settings.hasPersonalGeminiKey || studio.openAIReady) }
         )
     }
 

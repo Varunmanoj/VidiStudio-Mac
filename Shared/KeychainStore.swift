@@ -19,6 +19,7 @@ enum KeychainStore {
     }
     static let vertex = KeychainCredential(service: "com.vidistudio.vertex-express", account: "vertex-express-key", label: "VidiStudio Vertex AI Express API Key")
     static let elevenlabs = KeychainCredential(service: "com.vidistudio.elevenlabs-api", account: "elevenlabs-api-key", label: "VidiStudio ElevenLabs API Key")
+    static let openAI = KeychainCredential(service: "com.vidistudio.openai-api", account: "openai-api-key", label: "VidiStudio OpenAI API Key")
     static let sarvam = KeychainCredential(service: "com.vidistudio.sarvam-api", account: "sarvam-api-key", label: "VidiStudio Sarvam API Key")
     /// Stable identifiers so every build of the app addresses the same Keychain item.
     static let service = "com.vidistudio.gemini-api"

@@ -11,11 +11,14 @@ struct ProjectManagementHarness {
         let model = StudioModel()
         model.selected = project
         model.listedProjects = [project]
-        let browser = ProjectBrowserActions(showProjects: nil, showInspector: nil, grid: nil, hasProject: false, listModel: model)
+        let browser = ProjectBrowserActions(showProjects: nil, showInspector: nil, grid: nil, hasProject: true, listModel: model)
         precondition(!browser.canRun("open-configuration"), "Configuration must be unavailable by default")
         browser.run("open-configuration")
         precondition(model.projectManagementRequest == nil)
         model.settings.developerMode = true
+        model.settings.connected = false
+        precondition(!browser.canRun("open-configuration"))
+        model.settings.connected = true
         let commands = ["rename-project", "trash-project", "show-in-finder", "open-configuration"]
         for command in commands {
             precondition(browser.canRun(command), "Selected projects must support offline management")

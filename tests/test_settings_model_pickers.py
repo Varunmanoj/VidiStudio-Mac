@@ -16,6 +16,7 @@ class SettingsModelPickerTests(unittest.TestCase):
         view = (ROOT / 'VidiStudio/GeminiAPISettingsView.swift').read_text()
         fixture = (ROOT / 'tests/settings_model_pickers_harness.swift').read_text()
         replacements = {
+            '// PRODUCTION_POLICY': declaration(view, 'struct VertexModelPolicy:'),
             '// SELECT_PROJECT': declaration(model, '    mutating func selectVertexProject('),
             '// CAN_CHOOSE': declaration(model, '    var canChooseDeveloperModels:'),
             '// TASK_MODELS': declaration(model, '    func geminiModels(for stage:'),
@@ -28,6 +29,9 @@ class SettingsModelPickerTests(unittest.TestCase):
             folder = Path(directory)
             swift = folder / 'Fixture.swift'
             swift.write_text(fixture)
+            bundled = folder/'Engine/_internal/ai-defaults.json'
+            bundled.parent.mkdir(parents=True)
+            bundled.write_bytes((ROOT/'engine/ai-defaults.json').read_bytes())
             program = folder / 'model-pickers'
             subprocess.run(['xcrun', 'swiftc', '-parse-as-library', '-module-cache-path',
                             str(folder / 'modules'), str(swift),

@@ -4,14 +4,13 @@ import AppKit
 struct ProjectAnalysisMenu: View {
     let project: StudioProject
     let busy: Bool
-    var hasApiKey: Bool = true
-    var apiKeyVerified: Bool? = nil
-    var aiProcessingBlocked: Bool = false
+    let studio: StudioModel
     let perform: (String) -> Void
-
-    private var hasValidApiKey: Bool { !project.requiresLocalYouTubePlayback && (hasApiKey && apiKeyVerified != false && !aiProcessingBlocked) && ConnectivityService.shared.available(.gemini) }
-    private var isApiKeyInvalid: Bool { hasApiKey && apiKeyVerified == false }
-    private var aiBlockedHelp: String? { project.requiresLocalYouTubePlayback ? YouTubeVideo.privateAnalysisMessage : ConnectivityService.shared.reason(.gemini) ?? (aiProcessingBlocked ? "Gemini AI processing is paused after a quota or service error. Retry AI from the warning banner or open Gemini settings." : nil) }
+    private func ready(_ command: String) -> Bool { studio.readyForAI(command, project: project) }
+    private func help(_ command: String, _ message: String) -> String {
+        if project.requiresLocalYouTubePlayback { return YouTubeVideo.privateAnalysisMessage }
+        return ready(command) ? message : "Check the selected provider and model in Settings > AI."
+    }
 
     var body: some View {
         Menu("Analysis", systemImage: "sparkles") {
@@ -22,24 +21,24 @@ struct ProjectAnalysisMenu: View {
             .disabled(project.isYouTubeURLProject && !ConnectivityService.shared.available(.youtube))
             Divider()
             Button("Analyze Video…", systemImage: "sparkles") { perform("analyze") }
-                .disabled(!hasValidApiKey)
-                .help(aiBlockedHelp ?? (!hasApiKey ? "Enter your Gemini API key in Settings → Gemini to analyze this video" : isApiKeyInvalid ? "Gemini API key is invalid — enter a valid key in Settings → Gemini to analyze this video" : "Generate the transcript, summary, and Audio Descriptions in sequence"))
+                .disabled(!ready("analyze"))
+                .help(help("analyze", "Generate the transcript, summary and Audio Descriptions in sequence"))
             Divider()
             Button(project.hasSavedGenerationResult("transcribe") ? "Regenerate Transcript…" : "Generate Transcript", systemImage: "text.bubble") {
                 perform("transcribe")
             }
-            .disabled(!hasValidApiKey)
-            .help(aiBlockedHelp ?? (!hasApiKey ? "Enter your Gemini API key in Settings → Gemini to transcribe speech" : isApiKeyInvalid ? "Gemini API key is invalid — enter a valid key in Settings → Gemini to transcribe speech" : "Generate dialogue transcript using Gemini"))
+            .disabled(!ready("transcribe"))
+            .help(help("transcribe", "Generate the dialogue transcript"))
             Button(project.hasSavedGenerationResult("generate-summary") ? "Regenerate Summary…" : "Generate Summary", systemImage: "text.alignleft") {
                 perform("generate-summary")
             }
-            .disabled(!hasValidApiKey)
-            .help(aiBlockedHelp ?? (!hasApiKey ? "Enter your Gemini API key in Settings → Gemini to generate summaries" : isApiKeyInvalid ? "Gemini API key is invalid — enter a valid key in Settings → Gemini to generate summaries" : "Generate video summary using Gemini"))
+            .disabled(!ready("generate-summary"))
+            .help(help("generate-summary", "Generate a video summary"))
             Button(project.hasSavedGenerationResult("generate-ad-cues") ? "Regenerate Audio Descriptions…" : "Generate Audio Descriptions", systemImage: "sparkles") {
                 perform("generate-ad-cues")
             }
-            .disabled(!hasValidApiKey || !project.canGenerateDescriptions)
-            .help(aiBlockedHelp ?? (!hasApiKey ? "Enter your Gemini API key in Settings → Gemini to generate Audio Descriptions" : isApiKeyInvalid ? "Gemini API key is invalid — enter a valid key in Settings → Gemini to generate Audio Descriptions" : project.canGenerateDescriptions ? "Generate timed Audio Description text" : "Generate the transcript and summary first"))
+            .disabled(!ready("generate-ad-cues") || !project.canGenerateDescriptions)
+            .help(help("generate-ad-cues", "Generate timed Audio Description text"))
         }
         .disabled(busy)
     }
@@ -141,7 +140,7 @@ struct ProjectBrowserPage: View {
                     VStack(alignment: .leading, spacing: 3) {
                         Text("Invalid Gemini API Key")
                             .font(.headline)
-                        Text(apiKeyVerificationMessage ?? "The entered Gemini API key could not be verified. AI features are disabled across VidiStudio until a valid key is entered.")
+                        Text(apiKeyVerificationMessage ?? "The entered Gemini API key could not be verified. Gemini tasks need a verified key.")
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }
@@ -384,7 +383,7 @@ struct ProjectBrowserPage: View {
                 openProjectConfiguration(project, studio: studio)
             }
         }
-        ProjectAnalysisMenu(project: project, busy: busy, hasApiKey: hasApiKey, apiKeyVerified: apiKeyVerified, aiProcessingBlocked: aiProcessingBlocked) { command in
+        ProjectAnalysisMenu(project: project, busy: busy, studio: studio) { command in
             process(project, command)
         }
         .disabled(project.integrityPlaceholder == true)

@@ -9,9 +9,7 @@ private struct TestSettings {
     // SELECT_PROJECT
 }
 
-private enum VertexModelPolicy {
-    struct ProjectModelRow { var id, stage: String }
-}
+// PRODUCTION_POLICY
 
 private final class TestStudio {
     var settings = TestSettings()
@@ -19,7 +17,7 @@ private final class TestStudio {
     var geminiModelsLoaded = false
     struct Option { let name: String }
     typealias GeminiModelOption = Option
-    var availableGeminiModels = ["gemini-general", "gemini-transcribe", "gemini-tts"].map(Option.init)
+    var availableGeminiModels = (VertexModelPolicy.bundled?.preferred.values.flatMap { $0 } ?? []).map(Option.init)
     // TASK_MODELS
     // CAN_CHOOSE
 }
@@ -33,9 +31,11 @@ private final class TestStudio {
         let studio = form.studio
         let arguments = Array(CommandLine.arguments.dropFirst())
         for index in stride(from: 0, to: arguments.count, by: 2) {
-            let row = VertexModelPolicy.ProjectModelRow(id: arguments[index], stage: arguments[index + 1])
+            let policy = VertexModelPolicy.bundled!
+            let row = policy.projectModelGroups.flatMap(\.rows).first { $0.id == arguments[index] }!
+            precondition(row.stage == arguments[index + 1])
             let binding = form.modelBinding(row)
-            let compatible = row.stage == "tts_audio" ? "gemini-tts" : row.stage == "transcript" ? "gemini-transcribe" : "gemini-general"
+            let compatible = policy.preferred[policy.stages[row.stage] ?? "multimodal"]!.first!
             studio.settings.aiProvider = "developer"
             studio.settings.models[row.id] = "saved"
             for (key, verified, loaded) in [(false, true, true), (true, nil, false), (true, false, true), (true, true, false)] as [(Bool, Bool?, Bool)] {

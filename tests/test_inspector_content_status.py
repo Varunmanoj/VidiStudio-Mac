@@ -45,16 +45,14 @@ class InspectorContentStatusTests(unittest.TestCase):
     @unittest.skipUnless(shutil.which('dotnet'), 'Requires the .NET SDK')
     def test_windows_production_status_counts_and_empty_text_eligibility(self):
         win = ROOT.parent/'Vidi-Studio-Windows/Vidi Studio Windows'
-        source = (win/'Models/StudioProject.cs').read_text()
+        import sys
+        sys.path.insert(0, str(win.parent/'script'))
+        from portable_models import stage
         fixture = (ROOT/'tests/windows_content_status_harness.cs').read_text()
-        for marker, label in [('    public InspectorContentStatus? ContentStatus(', 'STATUS_METHOD'), ('    public List<InspectorContentStatus> ContentStatuses(', 'STATUS_LIST'), ('public sealed record InspectorContentStatus(', 'STATUS_RECORD')]:
-            fixture = fixture.replace('// PRODUCTION_'+label, declaration(source, marker))
-        start = source.index('    public bool CanExportText(')
-        end = source.index('    };', start)+6
-        fixture = fixture.replace('// PRODUCTION_EXPORT_PREDICATE', source[start:end])
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder)
+            stage(path)
             (path/'Program.cs').write_text(fixture)
-            (path/'Check.csproj').write_text('<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><OutputType>Exe</OutputType><TargetFramework>net10.0</TargetFramework><ImplicitUsings>enable</ImplicitUsings><Nullable>enable</Nullable></PropertyGroup><ItemGroup><Compile Include="'+str(win/'Models/LanguageResult.cs')+'" /></ItemGroup></Project>')
+            (path/'Check.csproj').write_text('<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><OutputType>Exe</OutputType><TargetFramework>net10.0</TargetFramework><ImplicitUsings>enable</ImplicitUsings><Nullable>enable</Nullable></PropertyGroup></Project>')
             result = subprocess.run(['dotnet','run','--project',str(path/'Check.csproj'),'--verbosity','quiet'],capture_output=True,text=True,timeout=120)
             self.assertEqual(result.returncode,0,result.stdout+result.stderr)

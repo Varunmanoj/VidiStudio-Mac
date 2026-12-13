@@ -1,0 +1,109 @@
+import Foundation
+
+/// A source-specific performance choice. Credentials and verification are global.
+struct NarrationPreferences: Codable, Equatable {
+    var ttsMode: String
+    var geminiVoice: String
+    var geminiVoiceName: String?
+    var openAISpeechModel: String
+    var openAIVoice: String
+    var piperVoice: String
+    var systemVoice: String
+    var systemSpeechRate: Double
+    var systemSpeechPitch: Double
+    var systemSpeechVolume: Double
+    var sarvamSpeech: SarvamSpeechSettings
+    var elevenlabsSpeech: ElevenLabsSpeechSettings?
+    var narrationPlayback: String
+    var summarySpeech: LocalSummarySpeech?
+
+    init(_ s: StudioSettings) {
+        ttsMode = s.ttsMode
+        geminiVoice = s.geminiVoice
+        geminiVoiceName = s.geminiVoiceName
+        openAISpeechModel = s.openAISpeechModel
+        openAIVoice = s.openAIVoice
+        piperVoice = s.piperVoice
+        systemVoice = s.systemVoice
+        systemSpeechRate = s.systemSpeechRate
+        systemSpeechPitch = s.systemSpeechPitch
+        systemSpeechVolume = s.systemSpeechVolume
+        sarvamSpeech = s.sarvamSpeech
+        elevenlabsSpeech = s.elevenlabsSpeech
+        narrationPlayback = s.narrationPlayback
+        summarySpeech = s.summarySpeech
+    }
+
+    func apply(to s: inout StudioSettings) {
+        s.systemVoice = systemVoice
+        s.piperVoice = piperVoice
+        s.systemSpeechRate = systemSpeechRate
+        s.systemSpeechPitch = systemSpeechPitch
+        s.systemSpeechVolume = systemSpeechVolume
+        s.geminiVoice = geminiVoice
+        s.geminiVoiceName = geminiVoiceName
+        s.openAISpeechModel = openAISpeechModel
+        s.openAIVoice = openAIVoice
+        s.sarvamSpeech = sarvamSpeech
+        s.elevenlabsSpeech = elevenlabsSpeech
+        s.summarySpeech = summarySpeech
+        s.ttsMode = ttsMode
+        s.narrationPlayback = narrationPlayback
+    }
+}
+
+extension StudioSettings {
+    func narration(forYouTube youtube: Bool) -> Self {
+        guard youtube, let preferences = youtubeNarration else { return self }
+        var view = self
+        preferences.apply(to: &view)
+        view.models["tts_audio"] = models["youtube_tts_audio"] ?? models["tts_audio"]
+        return view
+    }
+
+    func provider(_ task: String, project: StudioProject?) -> String {
+        guard let project, ["upload", "local", "file"].contains(project.sourceType ?? "upload"),
+              project.cloudVideo == nil, (project.youtubeURL ?? "").isEmpty,
+              (project.youtubeVideoID ?? "").isEmpty else { return "gemini-developer" }
+        return localProvider(task)
+    }
+
+    func providerTitle(_ task: String, project: StudioProject) -> String {
+        provider(task, project: project) == "openai" ? "OpenAI" : "Gemini"
+    }
+
+    func usesGeminiVideo(_ project: StudioProject) -> Bool {
+        ["transcript", "summary", "audio_descriptions"].contains { provider($0, project: project) == "gemini-developer" }
+    }
+}
+
+extension StudioModel {
+    /// The Settings source selector never changes an open project's source.
+    var voiceSettings: StudioSettings {
+        get { settings.narration(forYouTube: voiceSettingsSource == "youtube") }
+        set {
+            var update = newValue
+            if voiceSettingsSource == "youtube" {
+                update.youtubeNarration = NarrationPreferences(newValue)
+                NarrationPreferences(settings).apply(to: &update)
+                update.models = settings.models
+            }
+            settings = update
+        }
+    }
+    var projectSpeech: StudioSettings { settings.narration(forYouTube: selected?.isYouTubeURLProject == true) }
+
+    func readyForAI(_ command: String, project: StudioProject?, extra: [String] = []) -> Bool {
+        if project?.requiresLocalYouTubePlayback == true && OnlineRequirements.privateYouTubeAnalysisCommands.contains(command) { return false }
+        let tasks = OnlineRequirements.tasks(command, extra: extra)
+        for task in tasks {
+            if settings.provider(task, project: project) == "openai" {
+                guard openAIReady, ConnectivityService.shared.available(.openai) else { return false }
+                for step in task == "transcript" ? ["transcript", "local_video"] : [task] {
+                    guard settings.openAIChoices(step).contains(settings.openAIModels[step] ?? "") else { return false }
+                }
+            } else if !geminiReady { return false }
+        }
+        return !tasks.isEmpty || geminiReady
+    }
+}

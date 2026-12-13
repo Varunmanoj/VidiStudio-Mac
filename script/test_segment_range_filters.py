@@ -65,8 +65,15 @@ var combined=new SegmentFilter();combined.Ranges.Mode="selection";combined.Range
 var row=new Segment{Id="c",IsDescription=true,SegmentNumber=3,Start=30,End=32,Origin="ai"};
 Check(combined.Matches(row,true) && !combined.Matches(row,false));row.Origin="manual";Check(!combined.Matches(row,true));
 combined.Clear();Check(!combined.IsActive && combined.Matches(row,false));
+row.TextProvider="gemini-developer";row.NarrationProvider="openai";combined.TextProvider="openai";
+Check(!combined.Matches(row,true));combined.TextProvider="gemini-developer";
+combined.NarrationProvider="openai";Check(combined.IsActive && combined.Matches(row,true));
+Check(combined.Clone().Matches(row,true) && !combined.Matches(row,false));
+combined.NarrationProvider="missing";Check(!combined.Matches(row,true) && combined.Matches(row,false));
+row.IsDescription=false;Check(!combined.Matches(row,false));
+combined.Clear();Check(!combined.IsActive && combined.Matches(row,false));
 Console.WriteLine("PASS: Windows matching, cloned dialog drafts, existing IDs, number/time boundaries, invalid values, and Origin/Audio intersection");
-namespace Vidi_Studio_Windows.Models { public class Segment { public string Id="";public string Origin="";public bool IsDescription;public int SegmentNumber;public double Start,End; } }
+namespace Vidi_Studio_Windows.Models { public class Segment { public string Id="";public string Origin="",TextProvider="unknown",NarrationProvider="missing";public bool IsDescription;public int SegmentNumber;public double Start,End; } }
 '''
 with tempfile.TemporaryDirectory(prefix='vidi-range-filter-') as folder:
  p=Path(folder);(p/'main.swift').write_text(swift);subprocess.run(['swiftc',str(p/'main.swift'),'-o',str(p/'swift-check')],check=True);subprocess.run([str(p/'swift-check')],check=True)

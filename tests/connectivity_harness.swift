@@ -1,17 +1,6 @@
 import Foundation
 import AppKit
 
-struct StudioSettings { var ttsMode = "apple"; var narrationService: OnlineService? { ttsMode == "elevenlabs" ? .elevenlabs : ttsMode == "sarvam" ? .sarvam : ttsMode == "gemini" ? .gemini : nil } }
-struct AudioSourceSettings { var export = "youtube" }
-struct ImportedAudioDescription { var mode = "narration" }
-struct StudioProject {
-    var isYouTubeURLProject = false
-    var localYouTubePlaybackURL: URL?
-    var usesStandaloneYouTubeAudio: Bool { isYouTubeURLProject && localYouTubePlaybackURL == nil }
-    var duration = 10.0
-    var audioSources: AudioSourceSettings?
-    var importedAudioDescription: ImportedAudioDescription?
-}
 @main struct ConnectivityHarness {
     @MainActor static func main() async {
         _ = NSApplication.shared
@@ -20,7 +9,8 @@ struct StudioProject {
         precondition(!OnlineRequirements.acceptsHost("youtube.com.portal.example", service: .youtube))
         precondition(!OnlineRequirements.acceptsHost("login.example", service: .youtube))
         var settings = StudioSettings()
-        var project = StudioProject()
+        let manifest = #"{"schemaVersion":2,"id":"test","name":"Test","source":"video.mp4","duration":10,"width":192,"height":108,"hasAudio":true,"createdAt":0,"updatedAt":0,"thumbnails":[],"transcript":[],"summary":"","cues":[],"exports":[],"status":"ready"}"#
+        var project = try! JSONDecoder().decode(StudioProject.self, from: Data(manifest.utf8))
         func needs(_ command: String, _ extra: [String] = []) -> [OnlineService] {
             OnlineRequirements.services(command, project: project, settings: settings, extra: extra)
         }
@@ -64,13 +54,36 @@ struct StudioProject {
         settings.ttsMode = "gemini"; precondition(needs("synthesize-tts") == [.gemini])
         settings.ttsMode = "sarvam"; precondition(needs("synthesize-tts") == [.sarvam])
         settings.ttsMode = "piper"; precondition(needs("synthesize-tts").isEmpty)
-        project.isYouTubeURLProject = true
+        settings.localAIProvider = "openai"
+        settings.localProviderOverrides = ["transcript": "gemini-developer"]
+        precondition(needs("check-openai-key") == [.openai])
+        precondition(needs("transcribe") == [.gemini])
+        precondition(needs("reanalyze-segment") == [.openai])
+        precondition(needs("analyze") == [.gemini, .openai])
+        precondition(needs("analyze", ["--start-stage", "generate-summary"]) == [.openai])
+        settings.localProviderOverrides = [:]
+        precondition(needs("analyze") == [.openai])
+        var voice = settings
+        voice.ttsMode = "openai"
+        settings.youtubeNarration = NarrationPreferences(voice)
+        precondition(needs("synthesize-tts").isEmpty)
+        project.sourceType = "youtube"
+        for command in ["transcribe", "reanalyze-transcript-segment", "generate-summary",
+                        "generate-ad-cues", "reanalyze-segment", "analyze", "rewrite-cue", "capture-frame",
+                        "translate-results", "align-imported-text"] {
+            precondition(needs(command) == [.gemini], command)
+        }
+        precondition(needs("synthesize-tts") == [.openai])
+        project.sourceType = "upload"
+        precondition(needs("synthesize-tts").isEmpty)
+        project.sourceType = "youtube"
         precondition(needs("prepare-video") == [.youtube])
         precondition(needs("export-original-audio").isEmpty)
         precondition(needs("combine-imported-audio").isEmpty)
         precondition(needs("export-audio").isEmpty)
         project.duration = 0
         precondition(needs("inspect-original-audio").isEmpty)
+        project.sourceType = "upload"
         let connection = ConnectivityService(monitoring: false, probe: { $0 != .gemini })
         precondition(connection.state(.youtube) == .checking)
         await connection.waitForInitialCheck(.youtube)
@@ -78,7 +91,7 @@ struct StudioProject {
         connection.routeChanged(false)
         await connection.waitForInitialCheck(.youtube)
         precondition(OnlineService.allCases.allSatisfy { connection.state($0) == .offline })
-        for provider in [OnlineService.gemini, .sarvam, .elevenlabs] {
+        for provider in [OnlineService.gemini, .openai, .sarvam, .elevenlabs] {
             let alert = connection.voiceFailureAlert(provider, fallback: "Sample failed")
             precondition(alert.messageText == "Internet Connection Required")
             precondition(alert.informativeText.contains(provider.name))
@@ -93,7 +106,7 @@ struct StudioProject {
                 precondition(content.bounds.contains(content.convert(close.bounds, from: close)))
             }
         }
-        for provider in [OnlineService.gemini, .sarvam, .elevenlabs] {
+        for provider in [OnlineService.gemini, .openai, .sarvam, .elevenlabs] {
             settings.ttsMode = provider.rawValue
             for command in ["synthesize-tts", "synthesize-speech", "synthesize-changed", "preview-tts"] { precondition(needs(command) == [provider]) }
             var warning = VoiceSelectionWarning()

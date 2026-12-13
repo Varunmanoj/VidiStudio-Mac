@@ -1,0 +1,483 @@
+// Native accessibility smoke for the installed provider controls.
+// Never request a secure field's AXValue or alter a credential.
+import ApplicationServices
+import AppKit
+
+func get(_ element: AXUIElement, _ key: String) -> CFTypeRef? {
+    var value: CFTypeRef?
+    return AXUIElementCopyAttributeValue(element, key as CFString, &value) == .success ? value : nil
+}
+func text(_ element: AXUIElement, _ key: String) -> String { get(element, key) as? String ?? "" }
+func children(_ e: AXUIElement) -> [AXUIElement] { (get(e,"AXChildren") as? [AXUIElement]) ?? [] }
+func tree(_ e: AXUIElement) -> [AXUIElement] {
+    var result: [AXUIElement] = []
+    var seen = Set<AXUIElement>()
+    func visit(_ element: AXUIElement) {
+        guard seen.insert(element).inserted else { return }
+        result.append(element)
+        for child in children(element) { visit(child) }
+    }
+    visit(e)
+    return result
+}
+func perform(_ e: AXUIElement, _ action: String) {
+    _ = AXUIElementPerformAction(e,action as CFString)
+}
+func find(_ condition: () -> AXUIElement?) -> AXUIElement? {
+    for _ in 0..<110 {
+        if let e = condition() { return e }
+        Thread.sleep(forTimeInterval: 0.15)
+    }
+    return nil
+}
+func title(_ e: AXUIElement) -> String {
+    for key in ["AXTitle","AXDescription"] {
+        let value = text(e,key)
+        if !value.isEmpty { return value }
+    }
+    return text(e,"AXRole") == "AXStaticText" ? text(e,"AXValue") : ""
+}
+func fail(_ reason: String) -> Never { print(reason); exit(1) }
+
+let args = Array(CommandLine.arguments.dropFirst())
+guard AXIsProcessTrusted() else { fail("Accessibility permission unavailable") }
+guard let running = NSWorkspace.shared.runningApplications.first(where: {
+    $0.bundleURL?.path == "/Applications/VidiStudio.app"
+}) else { fail("Installed VidiStudio is not running") }
+let app = AXUIElementCreateApplication(running.processIdentifier)
+_ = AXUIElementSetMessagingTimeout(app, 15)
+func settings() -> AXUIElement? {
+    (get(app,"AXWindows") as? [AXUIElement])?.first {
+        text($0,"AXIdentifier") == "com_apple_SwiftUI_Settings_window"
+    }
+}
+// Run on a paused, completed local test copy with transcript, summary, descriptions
+// and at least one OpenAI recording. Only read the focused inspector, never all
+// transcript rows. Return to Transcript after the last check.
+if args.contains("--tabs") {
+    guard let target = (get(app,"AXWindows") as? [AXUIElement])?.first(where: {
+        text($0, "AXIdentifier").hasPrefix("project-editor-") && title($0).hasSuffix("— Transcript")
+    }) else { fail("Open the Transcript tab of the test copy") }
+    _ = running.activate(options: [])
+    perform(target, "AXRaise")
+    _ = AXUIElementSetAttributeValue(target, "AXMain" as CFString, kCFBooleanTrue)
+    Thread.sleep(forTimeInterval: 0.65)
+    func menu(_ path: [String]) {
+        guard let bar = get(app, "AXMenuBar") else { fail("Missing menu bar") }
+        var items = children(bar as! AXUIElement)
+        for level in path {
+            guard let item = items.first(where: { title($0) == level }),
+                  get(item, "AXEnabled") as? Bool == true else { fail("Missing or disabled \(level)") }
+            perform(item, "AXPress")
+            Thread.sleep(forTimeInterval: 0.4)
+            items = children(item).first.map(children) ?? []
+        }
+    }
+    func focusedGroup() -> AXUIElement? {
+        guard let f = get(app,"AXFocusedUIElement") else { return nil }
+        let node = f as! AXUIElement
+        guard text(node,"AXIdentifier") == "inspector-section-AI Processing",
+              let parent = get(node,"AXParent") else { return nil }
+        return (parent as! AXUIElement)
+    }
+    func verifyBounds(_ group: AXUIElement, _ control: String) {
+        var size = CGSize.zero
+        if let rect = get(group, "AXSize") { _ = AXValueGetValue(rect as! AXValue, .cgSize, &size) }
+        guard size.width > 50 && size.height > 15 else { fail("Missing bounds for \(control)") }
+        var origin = CGPoint.zero
+        if let pos = get(group,"AXPosition") { _ = AXValueGetValue(pos as! AXValue, .cgPoint, &origin) }
+        for child in children(group) {
+            guard let frame = get(child, "AXSize"), let point = get(child, "AXPosition") else { continue }
+            var childSize = CGSize.zero, childOrigin = CGPoint.zero
+            _ = AXValueGetValue(frame as! AXValue, .cgSize, &childSize)
+            _ = AXValueGetValue(point as! AXValue, .cgPoint, &childOrigin)
+            if childSize.width > 0 && (childOrigin.x < origin.x - 2 || childOrigin.x + childSize.width > origin.x + size.width + 2) {
+                fail("Row outside \(control) width")
+            }
+        }
+    }
+    let tabs = ["Transcript", "Summary", "Descriptions", "AD Transcript", "Overview"]
+    for section in tabs {
+        if section != "Transcript" { menu(["Project", "Editor Sections", "Show " + section]) }
+        guard find({ title(target).hasSuffix("— " + section) ? target : nil }) != nil else {
+            fail("Wrong section, expected \(section)")
+        }
+        menu(["Project", "AI Processing", "Show Processing History"])
+        guard let group = find({ focusedGroup() }) else { fail("No processing focus in \(section)") }
+        verifyBounds(group, section)
+        let fields = tree(group).map(title)
+        let transcript = ["Transcript", "AD Transcript", "Overview"].contains(section)
+        let descriptions = ["Descriptions", "AD Transcript", "Overview"].contains(section)
+        let summary = ["Summary", "Overview"].contains(section)
+        for (key, expected) in [("Created with · Transcript", transcript), ("Transcript timing", transcript),
+                                ("Created with · Summary", summary), ("Created with · Audio Descriptions", descriptions),
+                                ("Description timing", descriptions), ("Created with · Narration", descriptions)] {
+            guard fields.contains(where: { $0.hasPrefix(key + ":") }) == expected else {
+                fail("Wrong scope for \(key) in \(section)")
+            }
+        }
+        guard !fields.contains(where: { $0.hasPrefix("Next run") || $0.contains("gpt-") || $0.contains("gemini-") }),
+              fields.contains(where: { $0.contains("GPT") }),
+              !descriptions || fields.contains(where: { $0.contains("GPT Realtime") }),
+              section == "Summary" || fields.contains(where: { $0.contains("OpenAI · ") && $0.contains(" segment") }) else {
+            fail("Missing friendly model or segment count in \(section)")
+        }
+        if section == "Overview" {
+            guard let card = tree(target).first(where: { title($0) == "Saved processing by task" && text($0,"AXRole") == "AXGroup" }) else {
+                fail("Missing saved processing group in Overview")
+            }
+            verifyBounds(card, "Overview processing card")
+            let rows = tree(card).map(title)
+            for name in ["Transcript text", "Transcript timing", "Summary", "Description text", "Description timing", "Narration audio"] {
+                guard rows.contains(where: { $0.hasPrefix(name + ":") }) else { fail("Missing \(name) in Overview") }
+            }
+        }
+        print("PASS", section, "saved task scope, models and history focus")
+    }
+    menu(["Project", "Editor Sections", "Show Transcript"])
+    exit(0)
+}
+
+// Run on All Projects, or with one editor open on a completed local test project.
+if args.contains("--commands") {
+    let editor = args.contains("--editor")
+    guard let target = (get(app, "AXWindows") as? [AXUIElement])?.first(where: {
+        let id = text($0, "AXIdentifier")
+        return editor ? id.hasPrefix("project-editor-") : id == "studio"
+    }) else { fail("Requested VidiStudio window is not open") }
+
+    func closeSettings() {
+        if let w = settings(), let button = get(w, "AXCloseButton") {
+            perform(button as! AXUIElement, "AXPress")
+            Thread.sleep(forTimeInterval: 0.45)
+        }
+    }
+    func activateTarget() {
+        _ = running.activate(options: [])
+        perform(target, "AXRaise")
+        _ = AXUIElementSetAttributeValue(target, "AXMain" as CFString, kCFBooleanTrue)
+        Thread.sleep(forTimeInterval: 0.6)
+        guard get(target, "AXMain") as? Bool == true else { fail("Target window is not active") }
+    }
+    func processingMenu() -> [AXUIElement] {
+        guard let bar = get(app, "AXMenuBar") else { fail("Missing menu bar") }
+        var items = children(bar as! AXUIElement)
+        for level in ["Project", "AI Processing"] {
+            guard let item = items.first(where: { title($0) == level }) else { fail("Missing menu \(level)") }
+            perform(item, "AXPress")
+            Thread.sleep(forTimeInterval: 0.45)
+            items = children(item).first.map(children) ?? []
+        }
+        let actions = items.filter { !title($0).isEmpty }
+        let expected = ["AI Provider Settings…", "Narration Settings…"] + (editor ? ["Show Processing History"] : [])
+        let keys = actions.map { text($0, "AXMenuItemCmdChar").uppercased() }
+        guard actions.map(title) == expected, keys == (editor ? ["P", "V", "H"] : ["P", "V"]),
+              actions.allSatisfy({ get($0, "AXEnabled") as? Bool == true }) else {
+            fail("Unexpected AI Processing menu \(actions.map(title)) with keys \(keys)")
+        }
+        return actions
+    }
+    func shortcut(_ code: CGKeyCode) {
+        for down in [true, false] {
+            let event = CGEvent(keyboardEventSource: nil, virtualKey: code, keyDown: down)
+            event?.flags = [.maskCommand, .maskAlternate, .maskShift]
+            event?.postToPid(running.processIdentifier)
+        }
+    }
+    closeSettings()
+    for useShortcut in [false, true] {
+        for i in 0..<(editor ? 3 : 2) {
+            activateTarget()
+            if useShortcut { shortcut([35, 9, 4][i]) }
+            else { perform(processingMenu()[i], "AXPress") }
+            if i < 2 {
+                let identifier = i == 0 ? "openai-api-key" : "narration-source"
+                guard let control = find({ settings().flatMap { w in
+                    tree(w).first { text($0, "AXIdentifier") == identifier }
+                } }) else { fail("Did not navigate to \(identifier)") }
+                if i == 1 && editor && text(control, "AXValue") != "Local video" {
+                    fail("Wrong narration source for local project")
+                }
+                closeSettings()
+            } else {
+                let id = "inspector-section-AI Processing"
+                // SwiftUI's native macOS disclosure reports a numeric AXValue. Ask the
+                // application for keyboard focus instead of materializing every media row.
+                func focusedHistory(expanded: Bool) -> AXUIElement? {
+                    guard let focused = get(app, "AXFocusedUIElement") else { return nil }
+                    let item = focused as! AXUIElement
+                    guard text(item, "AXRole") == "AXDisclosureTriangle",
+                          text(item, "AXIdentifier") == id,
+                          text(item, "AXDescription") == "AI Processing, " + (expanded ? "Expanded" : "Collapsed"),
+                          (get(item, "AXValue") as? NSNumber)?.boolValue == expanded else { return nil }
+                    return item
+                }
+                guard let disclosure = find({ focusedHistory(expanded: true) }) else {
+                    fail("Processing history did not expand and receive keyboard focus")
+                }
+                if !useShortcut {
+                    perform(disclosure, "AXPress")
+                    guard find({ focusedHistory(expanded: false) }) != nil else {
+                        fail("Could not collapse the history before testing its shortcut")
+                    }
+                }
+            }
+            print("PASS", useShortcut ? "shortcut" : "menu", ["AI", "Narration", "Processing history"][i])
+        }
+    }
+    exit(0)
+}
+
+if !args.contains("--inspect") {
+    _ = running.activate(options: [])
+    if settings() == nil {
+        guard let bar = get(app,"AXMenuBar") else { fail("No Mac menu bar") }
+        let menuBar = bar as! AXUIElement
+        guard let open = tree(menuBar).first(where: {
+            text($0, "AXRole") == "AXMenuItem" && (text($0,"AXMenuItemCmdChar") == "," || title($0) == "Settings…")
+        }) else { fail("No native Settings command") }
+        perform(open,"AXPress")
+    }
+}
+guard let window = find({ settings() }) else { fail("Settings window unavailable") }
+
+struct TestFailure: Error, CustomStringConvertible {
+    var description: String
+    init(_ text: String) { description = text }
+}
+
+func verifyProviderMatrix() throws {
+    let pid = running.processIdentifier
+    func wait(_ seconds: Double = 0.22) { Thread.sleep(forTimeInterval: seconds) }
+    func dimensions(_ e: AXUIElement) -> CGRect {
+        var size = CGSize.zero, point = CGPoint.zero
+        if let rect = get(e, "AXSize") { _ = AXValueGetValue(rect as! AXValue, .cgSize, &size) }
+        if let pos = get(e, "AXPosition") { _ = AXValueGetValue(pos as! AXValue, .cgPoint, &point) }
+        return CGRect(origin: point, size: size)
+    }
+    func resize(_ requested: CGSize) {
+        var target = requested
+        _ = AXUIElementSetAttributeValue(window, "AXSize" as CFString, AXValueCreate(.cgSize, &target)!)
+        wait(0.36)
+    }
+    func name(_ view: AXUIElement) -> String {
+        if let label = get(view, "AXTitleUIElement") {
+            let s = title(label as! AXUIElement)
+            if !s.isEmpty { return s }
+        }
+        return title(view)
+    }
+    func section(_ key: String) throws {
+        guard let row = find({ tree(window).first {
+            text($0, "AXRole") == "AXRow" && tree($0).contains { title($0) == key }
+        } }) else { throw TestFailure("Missing \(key) section") }
+        _ = AXUIElementSetAttributeValue(row, "AXSelected" as CFString, kCFBooleanTrue)
+        perform(window, "AXRaise")
+        wait()
+    }
+    func field(_ key: String) throws -> AXUIElement {
+        guard let e = find({ tree(window).first { text($0, "AXIdentifier") == key } }) else {
+            throw TestFailure("Missing \(key)")
+        }
+        return e
+    }
+    func menus() -> [AXUIElement] {
+        tree(window).filter { text($0, "AXRole") == "AXMenu" }
+    }
+    func cancelMenu() {
+        guard !menus().isEmpty else { return }
+        for down in [true,false] {
+            CGEvent(keyboardEventSource: nil, virtualKey: 53, keyDown: down)?.postToPid(pid)
+        }
+        wait()
+    }
+    func appearance() throws -> AXUIElement {
+        try section("Appearance")
+        guard let popup = find({ tree(window).first {
+            text($0, "AXRole") == "AXPopUpButton" && name($0) == "Appearance"
+        } }) else { throw TestFailure("Missing Appearance picker") }
+        return popup
+    }
+    func setAppearance(_ choice: String) throws {
+        let popup = try appearance()
+        guard text(popup, "AXValue") != choice else { return }
+        perform(popup, "AXPress")
+        wait()
+        guard let item = menus().flatMap(children).first(where: {title($0) == choice}) else {
+            cancelMenu()
+            throw TestFailure("Could not select \(choice) in the Appearance menu")
+        }
+        perform(item, "AXPress")
+        wait(0.48)
+        guard text(try appearance(), "AXValue") == choice else {
+            throw TestFailure("Could not verify \(choice) appearance")
+        }
+    }
+    func scroll(_ e: AXUIElement, _ key: String, focus: Bool = false) throws {
+        perform(e, "AXScrollToVisible")
+        if focus { _ = AXUIElementSetAttributeValue(e, "AXFocused" as CFString, kCFBooleanTrue) }
+        wait(0.38)
+        // SwiftUI pickers can lack AXScrollToVisible. Use the containing form’s
+        // vertical scroll bar and verify the actual control bounds after scrolling.
+        if let area = tree(window).first(where: {
+            text($0, "AXRole") == "AXScrollArea" && dimensions($0).width > 300 && tree($0).contains(e)
+        }) {
+            for _ in 0..<14 {
+                let rect = dimensions(e), bounds = dimensions(area).insetBy(dx: 0, dy: 2)
+                if bounds.contains(rect) { break }
+                guard let raw = get(area, "AXVerticalScrollBar") else { break }
+                let bar = raw as! AXUIElement
+                let offset = (get(bar, "AXValue") as? NSNumber)?.doubleValue ?? 0
+                let step = rect.maxY > bounds.maxY ? 0.1 : -0.1
+                let target = min(1, max(0, offset + step))
+                guard offset != target, AXUIElementSetAttributeValue(bar, "AXValue" as CFString,
+                    NSNumber(value: target)) == .success else { break }
+                wait(0.26)
+            }
+            guard dimensions(area).contains(dimensions(e)) else {
+                throw TestFailure("Cannot scroll \(key) into view")
+            }
+        }
+        let rect = dimensions(e), bounds = dimensions(window)
+        guard rect.width >= 10, rect.height >= 10, bounds.insetBy(dx: -1, dy: -1).contains(rect),
+              !name(e).isEmpty else {
+            throw TestFailure("Inaccessible \(key) at \(rect) in \(bounds)")
+        }
+    }
+    func checkMenu(_ id: String, expected: [String]) throws {
+        let picker = try field(id)
+        try scroll(picker, id, focus: true)
+        AXUIElementSetMessagingTimeout(picker, 0.35)
+        perform(picker, "AXShowMenu")
+        wait()
+        defer { cancelMenu() }
+        let items = menus().flatMap(children).filter { text($0,"AXRole") == "AXMenuItem" && !title($0).isEmpty }
+        let names = items.map(title)
+        guard names == expected, items.filter({ !text($0, "AXMenuItemMarkChar").isEmpty }).count == 1 else {
+            throw TestFailure("Missing or unchecked \(id) menu. Found \(names)")
+        }
+        print("Verified menu choices and one selection", id)
+    }
+    cancelMenu()
+    func checkEditor(_ compact: Bool, _ style: String) throws {
+        guard let editor = (get(app,"AXWindows") as? [AXUIElement])?.first(where: {
+            text($0,"AXIdentifier").hasPrefix("project-editor-") && title($0).hasSuffix("— Transcript")
+        }) else { throw TestFailure("Open the test copy on Transcript") }
+        var oldSize = dimensions(editor).size
+        defer {
+            _ = AXUIElementSetAttributeValue(editor,"AXSize" as CFString,AXValueCreate(.cgSize, &oldSize)!)
+            perform(window,"AXRaise")
+            _ = AXUIElementSetAttributeValue(window, "AXMain" as CFString, kCFBooleanTrue)
+            wait(0.8)
+        }
+        var requested = CGSize(width: compact ? 940 : 1260, height: oldSize.height)
+        _ = AXUIElementSetAttributeValue(editor,"AXSize" as CFString,AXValueCreate(.cgSize, &requested)!)
+        wait(0.6)
+        let width = dimensions(editor).width
+        guard compact ? width < 1150 : width >= 1150 else { throw TestFailure("Unexpected editor width \(width)") }
+        let check = Process()
+        check.executableURL = URL(fileURLWithPath: CommandLine.arguments[0])
+        check.arguments = ["--tabs"]
+        try check.run()
+        check.waitUntilExit()
+        guard check.terminationStatus == 0 else { throw TestFailure("Editor \(style) width \(width)") }
+        print("Verified five editor tabs", style, Int(width))
+    }
+    let initialSize = dimensions(window).size
+    let initialAppearance = text(try appearance(), "AXValue")
+    guard ["System", "Light", "Dark"].contains(initialAppearance) else {
+        throw TestFailure("Current appearance unavailable")
+    }
+    do {
+        for style in ["Light", "Dark"] {
+            try setAppearance(style)
+            if args.contains("--with-editor") {
+                try checkEditor(false, style)
+                try checkEditor(true, style)
+            }
+            for size in [CGSize(width: 980, height: 740), CGSize(width: 800, height: 570)] {
+                resize(size)
+                let width = dimensions(window).width
+                guard abs(width - size.width) < 4 else { throw TestFailure("Expected Settings width \(size.width), got \(width)") }
+                try section("AI")
+                let key = try field("openai-api-key")
+                try scroll(key, "OpenAI key", focus: true)
+                guard text(key, "AXSubrole") == "AXSecureTextField",
+                      get(key, "AXFocused") as? Bool == true else { throw TestFailure("Secure field could not be focused") }
+                let keyFrame = dimensions(key)
+                let state = try field("openai-key-status")
+                if name(state).localizedCaseInsensitiveContains("verified") {
+                    let icon = dimensions(state), delete = dimensions(try field("openai-key-delete-icon"))
+                    guard icon.width >= 8, keyFrame.maxX <= icon.minX, icon.maxX <= delete.minX,
+                          abs(icon.midY - keyFrame.midY) < 6 else { throw TestFailure("Status icon is not beside the key") }
+                }
+                let check = try field("openai-key-check"), site = try field("openai-keys-site")
+                try scroll(check, "Check key")
+                try scroll(site, "API keys page")
+                guard !dimensions(check).intersects(dimensions(site)),
+                      width < 950 || abs(dimensions(check).midY - dimensions(site).midY) < 3 else {
+                    throw TestFailure("Overlapping or misaligned actions")
+                }
+                if width > 950 {
+                    try checkMenu("local-ai-provider", expected: ["Gemini", "OpenAI"])
+                }
+                try scroll(try field("local-provider-text_rewrite"), "Text operations", focus: true)
+                if tree(window).contains(where:{text($0, "AXIdentifier") == "openai-detail"}) {
+                    try scroll(try field("openai-detail"), "Output detail", focus: true)
+                }
+                try section("Narration")
+                let source = try field("narration-source")
+                try scroll(source, "Narration source", focus: true)
+                if width < 950 { try checkMenu("narration-source", expected: ["Local video", "YouTube video"]) }
+                print("Verified secure field, status, controls and scrolling", style, Int(width), Int(dimensions(window).height))
+            }
+        }
+    } catch {
+        cancelMenu()
+        resize(initialSize)
+        try setAppearance(initialAppearance)
+        try section("AI")
+        throw error
+    }
+    resize(initialSize)
+    try setAppearance(initialAppearance)
+    try section("AI")
+    print("PASS: restored original appearance and size")
+}
+if args.contains("--matrix") {
+    do { try verifyProviderMatrix() } catch { fail(String(describing: error)) }
+    exit(0)
+}
+let section = args.contains("--narration") ? "Narration" : "AI"
+if !args.contains("--inspect") {
+    guard let row = find({ tree(window).first { e in
+        text(e,"AXRole") == "AXRow" && tree(e).contains { title($0) == section }
+    }}) else { fail("Settings sidebar item unavailable") }
+    _ = AXUIElementSetAttributeValue(row,"AXSelected" as CFString,kCFBooleanTrue)
+    perform(window, "AXRaise")
+}
+let expected = section == "AI" ? "openai-api-key" : "narration-source"
+guard let field = find({ tree(window).first { text($0,"AXIdentifier") == expected } }) else { fail("Missing " + expected) }
+if args.contains("--focus") {
+    perform(field,"AXScrollToVisible")
+    _ = AXUIElementSetAttributeValue(field,"AXFocused" as CFString,kCFBooleanTrue)
+}
+Thread.sleep(forTimeInterval: 0.3)
+var seen = Set<String>()
+for e in tree(window) {
+    let id = text(e,"AXIdentifier")
+    if !["openai-","local-provider-","local-ai-provider","narration-source"].contains(where:{id.hasPrefix($0)}) { continue }
+    let role = text(e,"AXRole")
+    let name = title(e)
+    if role == "AXTextField" && text(e,"AXSubrole") != "AXSecureTextField" { fail("API field is not secure") }
+    var size = CGSize.zero, pos = CGPoint.zero
+    if let bounds = get(e,"AXSize") { _ = AXValueGetValue(bounds as! AXValue, .cgSize, &size) }
+    if let origin = get(e,"AXPosition") { _ = AXValueGetValue(origin as! AXValue, .cgPoint, &pos) }
+    print(id,role,role == "AXTextField" ? text(e,"AXSubrole") : name,
+          "enabled",get(e,"AXEnabled") as? Bool ?? false,"focus",get(e,"AXFocused") as? Bool ?? false,
+          Int(pos.x),Int(pos.y),Int(size.width),Int(size.height))
+    seen.insert(id)
+}
+if section == "AI" && !seen.isSuperset(of:["openai-api-key","openai-key-check","local-ai-provider"]) {
+    fail("Provider controls unavailable")
+}

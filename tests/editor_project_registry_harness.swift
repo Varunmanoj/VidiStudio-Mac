@@ -15,6 +15,7 @@ struct EditorProjectRegistryHarness {
         let registry = OpenProjectRegistry()
         let first = UUID(), second = UUID()
         let alpha = EditorShortcutActions(), beta = EditorShortcutActions()
+        alpha.available = true; beta.available = true
         registry.open("alpha", name: "Alpha", owner: first, actions: alpha)
         registry.open("beta", name: "Beta", owner: second, actions: beta)
         precondition(registry.languageSettingsAvailable(for: "alpha"))

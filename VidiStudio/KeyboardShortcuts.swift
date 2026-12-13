@@ -76,6 +76,7 @@ final class EditorShortcutActions {
     var segmentCount = 0
     var selectedSegmentCount = 0
     var selectedSegmentKind: String?
+    var selectedProcessingSegmentID: String?
     var selectedSegmentHasAudio = false
     var selectedSegmentAudioReady = false
     var videoIsPlaying = false
@@ -105,8 +106,8 @@ final class EditorShortcutActions {
         switch action {
         case "segment-one-play", "segment-one-skip":
             return !playerUnavailable && (!drivesYouTubePlayer || ConnectivityService.shared.available(.youtube))
-        case "segment-one-reanalyze": return hasValidApiKey && !privateYouTubeProject
-        case "segment-one-rewrite": return hasValidApiKey
+        case "segment-one-reanalyze": return aiReady(kind == "transcript" ? "reanalyze-transcript-segment" : "reanalyze-segment") && !privateYouTubeProject
+        case "segment-one-rewrite": return aiReady("rewrite-cue")
         case "segment-one-synthesize": return (!ttsUsesGemini || geminiNarrationReady) && (!ttsUsesSarvam || sarvamReady)
         case "segment-one-preview": return audioReady || isPreviewing
         case "segment-one-preview-stop": return isPreviewing
@@ -149,6 +150,8 @@ final class EditorShortcutActions {
     var hasApiKey = false
     var apiKeyVerified: Bool? = nil
     var aiProcessingBlocked = false
+    var aiCommands: Set<String>?
+    func aiReady(_ action: String) -> Bool { aiCommands?.contains(action) ?? hasValidApiKey }
     var hasValidApiKey: Bool { (hasApiKey && apiKeyVerified != false && !aiProcessingBlocked) && ConnectivityService.shared.available(.gemini) }
     var vertexEnabled = false
     var youtubeProject = false
@@ -392,7 +395,7 @@ final class EditorShortcutActions {
         case "undo": return canUndoSegment
         case "redo": return canRedoSegment
         case "reanalyze-selection":
-            guard hasValidApiKey, !privateYouTubeProject else { return false }
+            guard aiReady(activeSection == "transcript" ? "reanalyze-transcript-segment" : "reanalyze-segment"), !privateYouTubeProject else { return false }
             return activeSection == "transcript" || (activeSection == "descriptions" && canGenerateDescriptions)
         case "segment-edit-mode": return segmentEditingAvailable
         case "segment-select-all": return segmentEditMode && segmentCount > 0 && selectedSegmentCount < segmentCount
@@ -404,8 +407,8 @@ final class EditorShortcutActions {
         case "caption-transcript": return captionControlsAvailable && hasTranscriptText
         case "caption-ad-transcript": return captionControlsAvailable && (hasTranscriptText || hasDescriptions)
         case "prepare-video": return !youtubeProject || ConnectivityService.shared.available(.youtube)
-        case "analyze", "transcribe", "generate-summary": return hasValidApiKey && !privateYouTubeProject
-        case "generate-ad-cues": return hasValidApiKey && !privateYouTubeProject && canGenerateDescriptions
+        case "analyze", "transcribe", "generate-summary": return aiReady(action) && !privateYouTubeProject
+        case "generate-ad-cues": return aiReady(action) && !privateYouTubeProject && canGenerateDescriptions
         case "synthesize-tts":
             if ttsUsesGemini && !geminiNarrationReady { return false }
             if ttsUsesSarvam && !sarvamReady { return false }
@@ -614,6 +617,35 @@ struct StudioCommands: Commands {
     }
     private func runProject(_ action: String) {
         if let allProjects { allProjects.run(action) } else { editor?.run(action) }
+    }
+
+    @MainActor private struct ProcessingActions {
+        let studio: StudioModel
+        let openSettings: OpenSettingsAction
+        let youtube: Bool?
+        let showHistory: (() -> Void)?
+
+        func run(_ id: String) {
+            switch id {
+            case "ai-provider-settings":
+                SettingsSectionRequest.request("Gemini") // Existing internal identifier for AI.
+                openSettings()
+            case "narration-settings":
+                if let youtube { studio.voiceSettingsSource = youtube ? "youtube" : "local" }
+                SettingsSectionRequest.request("Narration")
+                openSettings()
+            case "show-processing-history":
+                showHistory?()
+            default:
+                break
+            }
+        }
+    }
+
+    private var processingActions: ProcessingActions {
+        ProcessingActions(studio: studio, openSettings: openSettings,
+            youtube: editor?.youtubeProject ?? allProjects?.project?.isYouTubeURLProject,
+            showHistory: browser?.requestProcessingHistory)
     }
 
     @ViewBuilder private func libraryLanguageMenu() -> some View {
@@ -1068,6 +1100,19 @@ struct StudioCommands: Commands {
                     }
                 }
             }
+            if allProjects != nil || editor != nil {
+                Menu("AI Processing", systemImage: "cpu") {
+                    Button("AI Provider Settings…", systemImage: "slider.horizontal.3") { processingActions.run("ai-provider-settings") }
+                        .keyboardShortcut("p", modifiers: [.command, .option, .shift])
+                    Button("Narration Settings…", systemImage: "speaker.wave.2") { processingActions.run("narration-settings") }
+                        .keyboardShortcut("v", modifiers: [.command, .option, .shift])
+                    if allProjects == nil {
+                        Button("Show Processing History", systemImage: "clock.arrow.circlepath") { processingActions.run("show-processing-history") }
+                            .keyboardShortcut("h", modifiers: [.command, .option, .shift])
+                            .disabled(browser?.requestProcessingHistory == nil)
+                    }
+                }
+            }
             Menu("Analysis", systemImage: "sparkles") {
                 if allProjects != nil {
                     Button("Analyze Video…", systemImage: "sparkles") { runProject("analyze") }
@@ -1309,12 +1354,15 @@ struct ShortcutReferenceView: View {
                 Entry("Rename Selected Project", "Return (All Projects)"),
                 Entry("Settings", "Command + Comma"),
                 Entry("Open Project Settings", "Command + Shift + Comma (selected project or current editor)"),
+                Entry("AI Provider Settings", "Command + Option + Shift + P"),
+                Entry("Narration Settings", "Command + Option + Shift + V"),
                 Entry("VidiStudio Help", "Command + Option + Slash")
             ],
         .editorNavigation: editorRows(groups: ["Search"])
             + [
                 Entry("Show or Hide Project List", "Command + B"),
                 Entry("Show or Hide Inspector", "Command + Shift + B (requires a selected project)"),
+                Entry("Show Processing History", "Command + Option + Shift + H (editor)"),
                 Entry("Show or Hide Timeline", "View menu (project editor)"),
                 Entry("Show or Hide Thumbnail Images", "View menu (hidden by default)"),
                 Entry("Project List View", "Command + Option + 1"),

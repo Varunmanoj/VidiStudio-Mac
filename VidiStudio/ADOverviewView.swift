@@ -33,12 +33,12 @@ struct ADOverviewView: View {
         !sourceProject.overviewMatchesEditingResult || studio.busy || project.cues.isEmpty || !studio.narrationReady
     }
     private var selectedVoice: String {
-        if studio.settings.ttsMode == "sarvam" { return studio.settings.currentNarrationVoice }
-        if studio.settings.ttsMode == "gemini" { return studio.settings.geminiNarrationVoice.name }
-        if studio.settings.ttsMode == "piper" {
-            return NarrationVoiceFormatting.voiceDisplayName(studio.settings.piperVoiceSignature)
+        if ["sarvam", "openai", "elevenlabs"].contains(studio.projectSpeech.ttsMode) { return studio.projectSpeech.currentNarrationVoice }
+        if studio.projectSpeech.ttsMode == "gemini" { return studio.projectSpeech.geminiNarrationVoice.name }
+        if studio.projectSpeech.ttsMode == "piper" {
+            return NarrationVoiceFormatting.voiceDisplayName(studio.projectSpeech.piperVoiceSignature)
         }
-        if !studio.settings.systemVoice.isEmpty { return studio.settings.systemVoice }
+        if !studio.projectSpeech.systemVoice.isEmpty { return studio.projectSpeech.systemVoice }
         if let voice = SystemSpeechVoiceResolver.defaultVoiceDisplayName {
             return "System default (\(voice))"
         }
@@ -83,6 +83,11 @@ struct ADOverviewView: View {
                         statistic("Summary status", value: project.summary.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "Unavailable" : "Available")
                         Divider()
                         statistic("Summary characters", value: project.summary.count.formatted())
+                    }
+                }
+                overviewGroup("Saved processing by task") {
+                    ForEach(sourceProject.overviewProcessing, id: \.label) { row in
+                        InspectorInformationRow(label: row.label, value: row.value)
                     }
                 }
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 320), spacing: 16, alignment: .topLeading)], spacing: 16) {
@@ -132,13 +137,8 @@ struct ADOverviewView: View {
                 }
                 GroupBox {
                     VStack(alignment: .leading, spacing: 10) {
-                        Picker("Speech engine", selection: $studio.settings.ttsMode) {
-                            Text("Apple Voices").tag("system")
-                            Text("Piper Voices").tag("piper")
-                            Text("Gemini Voices").tag("gemini")
-                            Text("Sarvam Voices").tag("sarvam")
-                        }
-                        statistic("Language", value: studio.settings.currentNarrationLanguage)
+                        statistic("Speech engine", value: NarrationVoiceFormatting.engineDisplayName(studio.projectSpeech.currentNarrationEngine))
+                        statistic("Language", value: studio.projectSpeech.currentNarrationLanguage)
                         statistic("Selected voice", value: studio.currentNarrationSummary)
                         if studio.isSynthesizingNarration {
                             HStack(spacing: 8) {
@@ -204,16 +204,16 @@ struct ADOverviewView: View {
                         }
                         HStack {
                             Button(project.allADAudioTitle) { shortcuts.run("synthesize-tts") }
-                                .help(StudioShortcut.generationHelp("synthesize-tts", studio.settings.ttsMode == "gemini" && !studio.hasApiKey
-                                    ? "Enter your Gemini API key in Settings → Gemini to synthesize narration with Gemini TTS"
+                                .help(StudioShortcut.generationHelp("synthesize-tts", studio.projectSpeech.ttsMode == "gemini" && !studio.settings.hasPersonalGeminiKey
+                                    ? "Enter your Gemini API key in Settings > AI to synthesize narration with Gemini TTS"
                                     : "Create narration audio for all Audio Description segments"))
-                                .requiresInternet(studio.settings.narrationService)
+                                .requiresInternet(studio.projectSpeech.narrationService)
                                 .disabled(narrationControlsDisabled || !shortcuts.canRun("synthesize-tts"))
                             Button("Generate Missing or Changed AD Audio") { studio.execute("synthesize-tts", extra: ["--changed"]) }
-                                .help(studio.settings.ttsMode == "gemini" && !studio.hasApiKey
-                                    ? "Enter your Gemini API key in Settings → Gemini to synthesize narration with Gemini TTS"
+                                .help(studio.projectSpeech.ttsMode == "gemini" && !studio.settings.hasPersonalGeminiKey
+                                    ? "Enter your Gemini API key in Settings > AI to synthesize narration with Gemini TTS"
                                     : "Generate missing narration and regenerate descriptions with text, timing, or generation issues")
-                                .requiresInternet(studio.settings.narrationService)
+                                .requiresInternet(studio.projectSpeech.narrationService)
                                 .disabled(narrationControlsDisabled || !project.canGenerateMissingOrChangedAudio)
                         }
                         HStack {
@@ -228,11 +228,11 @@ struct ADOverviewView: View {
                             .help("Review how many segments use each voice, which segments use a different voice, and segment timing details")
                             .disabled(studio.busy)
                         }
-                        if studio.settings.ttsMode == "gemini" && !studio.hasApiKey {
+                        if studio.projectSpeech.ttsMode == "gemini" && !studio.settings.hasPersonalGeminiKey {
                             HStack(spacing: 8) {
                                 Image(systemName: "key.slash.fill")
                                     .foregroundStyle(.orange)
-                                Text("Enter your Gemini API key in Settings → Gemini to use Gemini TTS.")
+                                Text("Enter your Gemini API key in Settings > AI to use Gemini TTS.")
                                     .font(.caption)
                                     .foregroundStyle(.secondary)
                             }

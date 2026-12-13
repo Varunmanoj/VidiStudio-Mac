@@ -95,8 +95,8 @@ struct SarvamVoiceSettingsView: View {
     @State private var keyCheckTask: Task<Void, Never>?
     @FocusState private var keyFocused: Bool
     @Environment(\.openURL) private var openURL
-    private var model: String { studio.settings.sarvamSpeech.model }
-    private var selected: SarvamVoicePreferences { studio.settings.sarvamSpeech.selected }
+    private var model: String { studio.voiceSettings.sarvamSpeech.model }
+    private var selected: SarvamVoicePreferences { studio.voiceSettings.sarvamSpeech.selected }
     private var voices: [SarvamCatalog.Voice] {
         SarvamCatalog.shared.voices.filter { $0.model == model && $0.languages.contains(selected.language) }
     }
@@ -111,7 +111,7 @@ struct SarvamVoiceSettingsView: View {
         Binding(get: { selected[keyPath: path] }, set: { value in
             sample.stop()
             var profile = selected; profile[keyPath: path] = value
-            studio.settings.sarvamSpeech.profiles[model] = profile
+            studio.voiceSettings.sarvamSpeech.profiles[model] = profile
         })
     }
     private var modelOptions: [(String, String)] {
@@ -195,7 +195,7 @@ struct SarvamVoiceSettingsView: View {
             }
             if let storageError { Text(storageError).foregroundStyle(.red) }
             if studio.settings.hasSarvamApiKey {
-            SpeechChoice(title: "Model", id: "sarvam-model", value: $studio.settings.sarvamSpeech.model,
+            SpeechChoice(title: "Model", id: "sarvam-model", value: $studio.voiceSettings.sarvamSpeech.model,
                          options: modelOptions)
             Button(studio.sarvamModelsRefreshing ? "Refreshing Models…" : "Refresh Models", systemImage: "arrow.clockwise") { studio.refreshSarvamModels() }
                 .disabled(studio.busy || studio.sarvamModelsRefreshing)
@@ -206,7 +206,7 @@ struct SarvamVoiceSettingsView: View {
                 SarvamVoiceBrowser(model: model, narrationLanguage: selected.language, selectedVoice: selected.voice, sample: sample, apiKey: studio.settings.sarvamApiKey) { voice in
                     var profile = selected; profile.voice = voice.id
                     if !voice.languages.contains(profile.language), let language = voice.languages.first { profile.language = language }
-                    sample.stop(); studio.settings.sarvamSpeech.profiles[model] = profile
+                    sample.stop(); studio.voiceSettings.sarvamSpeech.profiles[model] = profile
                 }
             } else { Text("Default voice") }
             if knownModel {

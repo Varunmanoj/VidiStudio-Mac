@@ -110,11 +110,19 @@ struct SettingsWindowChrome: NSViewRepresentable {
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
             NotificationCenter.default.removeObserver(self, name: NSWindow.didBecomeKeyNotification, object: nil)
+            NotificationCenter.default.removeObserver(self, name: NSWindow.didUpdateNotification, object: nil)
             if let window {
                 AppWindowLifetime.registerSettingsWindow(window)
+                NotificationCenter.default.addObserver(self, selector: #selector(restoreResizeHandles), name: NSWindow.didUpdateNotification, object: window)
                 NotificationCenter.default.addObserver(self, selector: #selector(windowBecameKey), name: NSWindow.didBecomeKeyNotification, object: window)
             }
             configure(fitToScreen: true)
+        }
+        // Settings can reset its style after becoming key, when the first
+        // preference pane has laid out. Respect SwiftUI's minimum content size.
+        @objc private func restoreResizeHandles() {
+            guard let window, !window.styleMask.contains(.resizable) else { return }
+            window.styleMask.insert(.resizable)
         }
         @objc private func windowBecameKey(_ notification: Notification) {
             if let window { AppWindowLifetime.registerSettingsWindow(window) }
@@ -126,7 +134,9 @@ struct SettingsWindowChrome: NSViewRepresentable {
                 window.toolbarStyle = .unifiedCompact
                 window.titleVisibility = .hidden
                 window.titlebarAppearsTransparent = true
-                window.styleMask.insert(.fullSizeContentView)
+                // SwiftUI Settings may omit the resize handles even when the
+                // scene permits a range of sizes. Keep the form's native minimum.
+                window.styleMask.insert([.fullSizeContentView, .resizable])
                 guard fitToScreen, let screen = window.screen ?? NSScreen.main else { return }
                 let visible = screen.visibleFrame.insetBy(dx: 8, dy: 8)
                 var frame = window.frame

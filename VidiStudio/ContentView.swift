@@ -829,6 +829,7 @@ struct ProjectEditorWindow: View {
     @State private var youtubeOpening = false
     @State private var youtubeOpeningIssue: String?
     @State private var showInspector = true
+    @State private var focusProcessingHistory = false
     @AppStorage("inspectorSection.YouTube Information.expanded") private var youtubeInspectorExpanded = true
     @State private var showingExportDialog = false
     @State private var renamingProject = false
@@ -882,7 +883,7 @@ struct ProjectEditorWindow: View {
                 .toolbar(removing: .sidebarToggle)
         } detail: {
         VStack(spacing: 0) {
-            if studio.isApiKeyInvalid {
+            if studio.isApiKeyInvalid, studio.selected.map({ studio.settings.usesGeminiVideo($0) }) != false {
                 HStack(spacing: 12) {
                     Image(systemName: "exclamationmark.octagon.fill")
                         .foregroundStyle(.red)
@@ -890,7 +891,7 @@ struct ProjectEditorWindow: View {
                     VStack(alignment: .leading, spacing: 2) {
                         Text("Invalid Gemini API Key")
                             .font(.subheadline.bold())
-                        Text(studio.apiKeyVerificationMessage ?? "The entered Gemini API key could not be verified. AI features are disabled until a valid key is entered.")
+                        Text(studio.apiKeyVerificationMessage ?? "The entered Gemini API key could not be verified. Check the Gemini key in Settings > AI.")
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }
@@ -901,7 +902,7 @@ struct ProjectEditorWindow: View {
                         openSettings()
                     }
                     .controlSize(.small)
-                    .help("Open Settings → Gemini to enter or replace the key")
+                    .help("Open Settings > AI to enter or replace the key")
                 }
                 .padding(.horizontal, 16)
                 .padding(.vertical, 8)
@@ -993,6 +994,7 @@ struct ProjectEditorWindow: View {
         .inspector(isPresented: $showInspector) {
             ProcessingInspector(
                 studio: studio,
+                focusProcessingHistory: $focusProcessingHistory,
                 editorActions: editorShortcutActions,
                 showExportDialog: { showingExportDialog = true },
                 deleteProject: { deleteProject($0) }
@@ -1019,7 +1021,11 @@ struct ProjectEditorWindow: View {
             hasProject: studio.selected != nil,
             listModel: showProjects ? studio : nil,
             preserveOpenProject: true,
-            editorModel: studio
+            editorModel: studio,
+            requestProcessingHistory: studio.selected == nil ? nil : {
+                showInspector = true
+                focusProcessingHistory = true
+            }
         ))
         // Keep the focused command bridge above the playhead-driven editor.
         // Its identity now remains stable while playback updates every 150 ms,
@@ -1251,6 +1257,7 @@ struct ProjectEditorWindow: View {
 
 struct ProcessingInspector: View {
     @Bindable var studio: StudioModel
+    @Binding var focusProcessingHistory: Bool
     let editorActions: EditorShortcutActions
     let showExportDialog: () -> Void
     let deleteProject: (StudioProject) -> Void
@@ -1284,6 +1291,7 @@ struct ProcessingInspector: View {
 
     var body: some View {
         VStack(spacing: 0) {
+            ScrollViewReader { scroll in
             ScrollView {
                 VStack(alignment: .leading, spacing: 12) {
             if let project = studio.selected {
@@ -1314,7 +1322,9 @@ struct ProcessingInspector: View {
                         )
                     }
                     LanguageResultControls(studio: studio, project: project, editorActions: editorActions)
-                    InspectorAIProcessing(studio: studio, project: project, editorActions: editorActions)
+                    InspectorAIProcessing(studio: studio, project: project, editorActions: editorActions,
+                                          focusRequest: $focusProcessingHistory)
+                        .id("ai-processing-history")
                     ProjectVideoInformationView(project: project, editorActions: editorActions)
                     if ["descriptions", "ad-overview"].contains(editorActions.activeSection) {
                         InspectorSection("Audio Description") {
@@ -1334,24 +1344,11 @@ struct ProcessingInspector: View {
                         if let sectionTitle = currentSectionTitle {
                             InspectorSection(editorActions.activeSection == "descriptions" ? "AD Segment Generation" : sectionTitle) {
                             VStack(alignment: .leading, spacing: 8) {
-                                if !studio.hasApiKey && editorActions.currentGenerationAction != "prepare-video" {
-                                    HStack(spacing: 6) {
-                                        Image(systemName: "key.slash.fill")
-                                            .foregroundStyle(.orange)
-                                            .font(.caption)
-                                        Text("Gemini API key required to generate \(sectionTitle.lowercased()).")
-                                            .font(.caption)
-                                            .foregroundStyle(.secondary)
-                                    }
-                                } else if studio.isApiKeyInvalid && editorActions.currentGenerationAction != "prepare-video" {
-                                    HStack(spacing: 6) {
-                                        Image(systemName: "exclamationmark.octagon.fill")
-                                            .foregroundStyle(.red)
-                                            .font(.caption)
-                                        Text("Gemini API key is invalid — update in Settings → Gemini to generate \(sectionTitle.lowercased()).")
-                                            .font(.caption)
-                                            .foregroundStyle(.secondary)
-                                    }
+                                if let action = editorActions.currentGenerationAction,
+                                   let task = OnlineRequirements.tasks(action).first,
+                                   !studio.readyForAI(action, project: p), !p.requiresLocalYouTubePlayback {
+                                    Label("Check \(studio.settings.providerTitle(task, project: p)) in Settings > AI.",
+                                          systemImage: "key.slash.fill").font(.caption).foregroundStyle(.secondary)
                                 }
                                 let sectionState = studio.sectionProcessingState(for: currentSectionKeys)
                                 if sectionState.isProcessing {
@@ -1380,10 +1377,8 @@ struct ProcessingInspector: View {
                                         .disabled(!editorActions.canRun(action))
                                         .help(StudioShortcut.generationHelp(action, p.requiresLocalYouTubePlayback && OnlineRequirements.privateYouTubeAnalysisCommands.contains(action)
                                             ? YouTubeVideo.privateAnalysisMessage
-                                            : !studio.hasApiKey && action != "prepare-video"
-                                            ? "Enter your Gemini API key in Settings → Gemini to enable this feature"
-                                            : studio.isApiKeyInvalid && action != "prepare-video"
-                                                ? "Gemini API key is invalid — enter a valid key in Settings → Gemini to enable this feature"
+                                            : action != "prepare-video" && !studio.readyForAI(action, project: p)
+                                            ? "Check your provider, model and API key in Settings > AI"
                                                 : action == "generate-ad-cues" && !p.canGenerateDescriptions
                                                     ? "Generate the transcript and summary first"
                                                     : action == "prepare-video"
@@ -1421,11 +1416,11 @@ struct ProcessingInspector: View {
                                 VStack(alignment: .leading, spacing: 8) {
                                     VStack(alignment: .leading, spacing: 8) {
                                         LabeledContent("Engine") {
-                                            Text(NarrationVoiceFormatting.engineDisplayName(studio.settings.currentNarrationEngine))
+                                            Text(NarrationVoiceFormatting.engineDisplayName(studio.projectSpeech.currentNarrationEngine))
                                                 .multilineTextAlignment(.trailing)
                                         }
                                         LabeledContent("Language") {
-                                            Text(studio.settings.currentNarrationLanguage)
+                                            Text(studio.projectSpeech.currentNarrationLanguage)
                                                 .multilineTextAlignment(.trailing)
                                         }
                                         LabeledContent("Voice") {
@@ -1434,10 +1429,10 @@ struct ProcessingInspector: View {
                                         }
                                     }
                                     .accessibilityElement(children: .ignore)
-                                    .accessibilityLabel("Engine: \(NarrationVoiceFormatting.engineDisplayName(studio.settings.currentNarrationEngine)), Language: \(studio.settings.currentNarrationLanguage), Voice: \(NarrationVoiceFormatting.voiceDisplayName(studio.currentNarrationVoiceLabel))")
+                                    .accessibilityLabel("Engine: \(NarrationVoiceFormatting.engineDisplayName(studio.projectSpeech.currentNarrationEngine)), Language: \(studio.projectSpeech.currentNarrationLanguage), Voice: \(NarrationVoiceFormatting.voiceDisplayName(studio.currentNarrationVoiceLabel))")
                                     if ["descriptions", "ad-transcript"].contains(editorActions.activeSection) {
-                                    if studio.settings.ttsMode == "gemini" {
-                                        if !studio.hasApiKey {
+                                    if studio.projectSpeech.ttsMode == "gemini" {
+                                        if !studio.settings.hasPersonalGeminiKey {
                                             HStack(spacing: 6) {
                                                 Image(systemName: "key.slash.fill")
                                                     .foregroundStyle(.orange)
@@ -1451,7 +1446,7 @@ struct ProcessingInspector: View {
                                                 Image(systemName: "exclamationmark.octagon.fill")
                                                     .foregroundStyle(.red)
                                                     .font(.caption)
-                                                Text("Gemini API key is invalid — update in Settings → Gemini for Gemini TTS narration.")
+                                                Text("Gemini API key is invalid — update in Settings > AI for Gemini TTS narration.")
                                                     .font(.caption)
                                                     .foregroundStyle(.secondary)
                                             }
@@ -1483,12 +1478,12 @@ struct ProcessingInspector: View {
                                         }
                                         .frame(maxWidth: .infinity, alignment: .leading)
                                         .disabled(!editorActions.canRun("synthesize-tts"))
-                                        .help(StudioShortcut.generationHelp("synthesize-tts", studio.settings.ttsMode == "gemini" && !studio.hasApiKey
-                                            ? "Enter your Gemini API key in Settings → Gemini to synthesize Gemini TTS narration"
-                                            : studio.settings.ttsMode == "gemini" && studio.isApiKeyInvalid
-                                                ? "Gemini API key is invalid — enter a valid key in Settings → Gemini to synthesize Gemini TTS narration"
+                                        .help(StudioShortcut.generationHelp("synthesize-tts", studio.projectSpeech.ttsMode == "gemini" && !studio.settings.hasPersonalGeminiKey
+                                            ? "Enter your Gemini API key in Settings > AI to synthesize Gemini TTS narration"
+                                            : studio.projectSpeech.ttsMode == "gemini" && studio.isApiKeyInvalid
+                                                ? "Gemini API key is invalid — enter a valid key in Settings > AI to synthesize Gemini TTS narration"
                                                 : "Create narration audio for all Audio Description segments"))
-                                        .requiresInternet(studio.settings.narrationService)
+                                        .requiresInternet(studio.projectSpeech.narrationService)
                                         if studio.isSynthesizingNarration {
                                             ProgressView()
                                                 .controlSize(.small)
@@ -1506,17 +1501,17 @@ struct ProcessingInspector: View {
                                         editorActions.run("synthesize-changed")
                                     }
                                     .disabled(!editorActions.canRun("synthesize-changed"))
-                                    .help(studio.settings.ttsMode == "gemini" && !studio.hasApiKey
-                                        ? "Enter your Gemini API key in Settings → Gemini to synthesize changed segments"
-                                        : studio.settings.ttsMode == "gemini" && studio.isApiKeyInvalid
-                                            ? "Gemini API key is invalid — enter a valid key in Settings → Gemini to synthesize changed segments"
+                                    .help(studio.projectSpeech.ttsMode == "gemini" && !studio.settings.hasPersonalGeminiKey
+                                        ? "Enter your Gemini API key in Settings > AI to synthesize changed segments"
+                                        : studio.projectSpeech.ttsMode == "gemini" && studio.isApiKeyInvalid
+                                            ? "Gemini API key is invalid — enter a valid key in Settings > AI to synthesize changed segments"
                                             : "Generate missing audio and replace audio with text, timing, or generation issues; keep current audio")
-                                    .requiresInternet(studio.settings.narrationService)
+                                    .requiresInternet(studio.projectSpeech.narrationService)
                                     }
                                 }
                             }
                         }
-                        if !p.isYouTubeURLProject && studio.settings.aiProvider != "vertex" {
+                        if !p.isYouTubeURLProject && studio.settings.aiProvider != "vertex" && studio.settings.usesGeminiVideo(p) {
                             AnalysisVideoStatusView(studio: studio, project: p)
                         }
                         InspectorSection("Export") {
@@ -1546,6 +1541,10 @@ struct ProcessingInspector: View {
             }
             .scrollIndicators(.visible)
             .accessibilityLabel("Editor inspector")
+            .onChange(of: focusProcessingHistory, initial: true) { _, requested in
+                if requested { scroll.scrollTo("ai-processing-history", anchor: .top) }
+            }
+            }
             Divider()
             HStack {
                 if let p = studio.selected {
@@ -1587,7 +1586,7 @@ private struct AnalysisVideoStatusView: View {
     let project: StudioProject
 
     var body: some View {
-        InspectorSection("Video Analysis Availability") {
+        InspectorSection("Gemini Video Analysis Availability") {
             SwiftUI.TimelineView(.periodic(from: .now, by: 1)) { context in
                 let video = project.geminiVideo
                 let remaining = max(0, (video?.expiresAt ?? 0) - context.date.timeIntervalSince1970)
@@ -1628,7 +1627,7 @@ private struct AnalysisVideoStatusView: View {
                             studio.execute("prepare-analysis-video", project: project)
                         }
                         .labelStyle(.iconOnly)
-                        .help(!studio.hasApiKey ? "Enter your Gemini API key in Settings → Gemini to prepare video for analysis" : studio.isApiKeyInvalid ? "Gemini API key is invalid — enter a valid key in Settings → Gemini to prepare video for analysis" : "Prepare video for analysis")
+                        .help(!studio.hasApiKey ? "Enter your Gemini API key in Settings > AI to prepare video for analysis" : studio.isApiKeyInvalid ? "Gemini API key is invalid — enter a valid key in Settings > AI to prepare video for analysis" : "Prepare video for analysis")
                         .requiresInternet(.gemini)
                         .accessibilityLabel("Prepare video for analysis")
                         .disabled(studio.busy || !studio.canAnalyzeSelectedVideo)
@@ -1639,7 +1638,7 @@ private struct AnalysisVideoStatusView: View {
                             studio.execute("check-video-availability", project: project)
                         }
                         .labelStyle(.iconOnly)
-                        .help(!studio.hasApiKey ? "Enter your Gemini API key in Settings → Gemini to check video analysis status" : studio.isApiKeyInvalid ? "Gemini API key is invalid — enter a valid key in Settings → Gemini to check video analysis status" : "Refresh video analysis status")
+                        .help(!studio.hasApiKey ? "Enter your Gemini API key in Settings > AI to check video analysis status" : studio.isApiKeyInvalid ? "Gemini API key is invalid — enter a valid key in Settings > AI to check video analysis status" : "Refresh video analysis status")
                         .requiresInternet(.gemini)
                         .accessibilityLabel("Refresh video analysis status")
                         .disabled(studio.busy || !studio.canAnalyzeSelectedVideo)
@@ -1647,12 +1646,12 @@ private struct AnalysisVideoStatusView: View {
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .accessibilityElement(children: .contain)
-                if !studio.hasApiKey {
+                if !studio.settings.hasPersonalGeminiKey {
                     Text("Gemini API key required to upload or check video analysis status.")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 } else if studio.isApiKeyInvalid {
-                    Text("Gemini API key is invalid — update in Settings → Gemini to upload or check video analysis status.")
+                    Text("Gemini API key is invalid — update in Settings > AI to upload or check video analysis status.")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
@@ -2007,13 +2006,17 @@ private enum SegmentAudioFilter: String, CaseIterable, Identifiable {
 private struct SegmentFilter: Equatable {
     var origins: Set<DescriptionOrigin> = []
     var audio: SegmentAudioFilter = .all
+    var textProvider = "all"
+    var narrationProvider = "all"
     var ranges = SegmentRangeFilter()
 
-    var isActive: Bool { !origins.isEmpty || audio != .all || ranges.isActive }
+    var isActive: Bool { !origins.isEmpty || audio != .all || textProvider != "all" || narrationProvider != "all" || ranges.isActive }
 
     func matches(_ row: TranscriptRow, project: StudioProject, number: Int = 0) -> Bool {
         guard ranges.matches(id: row.id, number: number, isDescription: row.isDescription, start: row.segment.start, end: row.segment.end) else { return false }
         if !origins.isEmpty && !origins.contains(row.segment.provenance) { return false }
+        if textProvider != "all", row.textProvider != textProvider { return false }
+        if narrationProvider != "all", !row.isDescription || row.narrationProvider != narrationProvider { return false }
         guard row.isDescription, audio != .all else { return true }
         let hasAudio = row.segment.audio.map { project.hasFile($0) } ?? false
         return audio == .withAudio ? hasAudio : !hasAudio
@@ -2023,6 +2026,12 @@ private struct SegmentFilter: Equatable {
 private struct TranscriptRow: Identifiable, Hashable {
     var segment: Segment
     let isDescription: Bool
+    var textProvider = "unknown"
+    var narrationProvider = "missing"
+    var providerLabel: String {
+        let name = "Text · " + SegmentProvider.title(textProvider)
+        return isDescription ? name + "   Voice · " + SegmentProvider.title(narrationProvider) : name
+    }
     var id: String { (isDescription ? "ad:" : "transcript:") + segment.id }
     var kind: String { isDescription ? "Audio description" : "Transcript" }
     var color: Color { isDescription ? .purple : .blue }
@@ -2030,7 +2039,7 @@ private struct TranscriptRow: Identifiable, Hashable {
         "Start time: \(NarrationTimeFormat.spokenTime(segment.start)), End time: \(NarrationTimeFormat.spokenTime(segment.end)), Duration: \(NarrationTimeFormat.spokenDuration(max(0, segment.end - segment.start)))"
     }
     func accessibilityLabel(segmentNumber: Int) -> String {
-        "\(kind) segment \(segmentNumber), \(timingAnnouncement), \(segment.text)"
+        "\(kind) segment \(segmentNumber), \(timingAnnouncement), \(segment.text). \(providerLabel)"
     }
     var playbackLabel: String {
         "Play \(kind.lowercased()). \(timingAnnouncement). \(segment.text)"
@@ -2206,10 +2215,25 @@ struct ProjectEditor: View {
     }
     @State private var confirmBulkNarration = false
     @State private var narrationImportCue: Segment?
+    private var sectionProviderRows: [TranscriptRow] {
+        func rows(_ segments: [Segment], descriptions: Bool) -> [TranscriptRow] {
+            let kind = descriptions ? "descriptions" : "transcript"
+            let id = project.activeLanguageResultID(kind)
+            let result = project.savedLanguageResults.first { $0.id == id }
+            return segments.map { segment in
+                let text = result?.contributor(segment, channel: "text") ?? "unknown"
+                let audio = descriptions && segment.audio.map { project.hasFile($0) } == true
+                let voice = audio ? result?.contributor(segment, channel: "narration") ?? "unknown" : "missing"
+                return TranscriptRow(segment: segment, isDescription: descriptions, textProvider: text, narrationProvider: voice)
+            }
+        }
+        let dialogue = tab == "descriptions" ? [] : rows(project.transcript, descriptions: false)
+        let descriptions = tab == "descriptions" || tab == "ad-transcript" ? rows(project.cues, descriptions: true) : []
+        return dialogue + descriptions
+    }
+
     private var transcriptRows: [TranscriptRow] {
-        let dialogue = project.transcript.map { TranscriptRow(segment: $0, isDescription: false) }
-        let descriptions = project.cues.map { TranscriptRow(segment: $0, isDescription: true) }
-        let rows = tab == "descriptions" ? descriptions : tab == "ad-transcript" ? dialogue + descriptions : dialogue
+        let rows = sectionProviderRows
         let transcriptNumbers = project.segmentNumbers(isDescription: false)
         let descriptionNumbers = project.segmentNumbers(isDescription: true)
         return sortRows(rows.filter {
@@ -2370,10 +2394,8 @@ struct ProjectEditor: View {
             Button(action.title, systemImage: action.icon) { shortcutActions.run(action.command) }
                 .accessibilityLabel(action.title)
                 .disabled(!shortcutActions.canRun(action.command))
-                .help(StudioShortcut.generationHelp(action.command, action.title + ". " + (project.requiresLocalYouTubePlayback ? YouTubeVideo.privateAnalysisMessage : !studio.hasApiKey
-                    ? "Enter your Gemini API key in Settings → Gemini to enable this feature"
-                    : studio.isApiKeyInvalid
-                        ? "Gemini API key is invalid — enter a valid key in Settings → Gemini to enable this feature"
+                .help(StudioShortcut.generationHelp(action.command, action.title + ". " + (project.requiresLocalYouTubePlayback ? YouTubeVideo.privateAnalysisMessage : !studio.readyForAI(action.command, project: project)
+                    ? "Check your provider, model and API key in Settings > AI"
                         : action.command == "generate-ad-cues" && !project.canGenerateDescriptions
                             ? "Generate the transcript and summary first"
                             : action.title.hasPrefix("Regenerate") ? "Regenerate the existing content after confirmation" : "Generate content for this section")))
@@ -2444,9 +2466,9 @@ struct ProjectEditor: View {
                             readCurrentFrameText()
                         }
                         .labelStyle(.iconOnly)
-                        .help(project.requiresLocalYouTubePlayback ? YouTubeVideo.privateAnalysisMessage : !studio.hasApiKey ? "Connect an AI provider to read frame text" : studio.isApiKeyInvalid ? "Gemini API key is invalid — enter a valid key in Settings → Gemini to read frame text" : "Extract text from the current video frame")
-                        .requiresInternet(.gemini)
-                        .disabled(studio.busy || !studio.canAnalyzeSelectedVideo)
+                        .help(project.requiresLocalYouTubePlayback ? YouTubeVideo.privateAnalysisMessage : "Extract text from the current video frame")
+                        .requiresInternet(OnlineRequirements.services("capture-frame", project: project, settings: studio.settings).first)
+                        .disabled(studio.busy || !studio.readyForAI("capture-frame", project: project))
                     }
                     if captionControlsAvailable {
                         Menu {
@@ -2793,9 +2815,10 @@ struct ProjectEditor: View {
             capturedScreenText: $segmentScreenText,
             isReadingFrame: readingFrameForSegment,
             readFrame: readFrameAction,
-            canReanalyze: (!row.isDescription || project.canGenerateDescriptions) && !studio.busy && studio.canAnalyzeSelectedVideo,
-            hasApiKey: studio.hasValidApiKey,
-            apiKeyVerified: studio.isApiKeyInvalid ? false : nil,
+            canReanalyze: (!row.isDescription || project.canGenerateDescriptions) && !studio.busy && studio.readyForAI(row.isDescription ? "reanalyze-segment" : "reanalyze-transcript-segment", project: project),
+            hasApiKey: studio.readyForAI("capture-frame", project: project),
+            frameService: OnlineRequirements.services("capture-frame", project: project, settings: studio.settings).first,
+            analysisService: OnlineRequirements.services(row.isDescription ? "reanalyze-segment" : "reanalyze-transcript-segment", project: project, settings: studio.settings).first,
             reanalyze: { segment, hint in
                 studio.reanalyzeSegment(segment, hint: hint, isDescription: row.isDescription)
             }
@@ -2859,7 +2882,7 @@ struct ProjectEditor: View {
 
     private func preparePlayback() {
         playback.observe()
-        playback.syncNarration(project, settings: studio.settings)
+        playback.syncNarration(project, settings: studio.projectSpeech)
         playback.narrationEnabled = ProjectPlaybackPreferences.narrationEnabled(folder: project.folder, projectID: project.id)
         followTranscript = ProjectPlaybackPreferences.followEnabled(folder: project.folder, projectID: project.id)
         loadVideoPlayback()
@@ -2870,7 +2893,7 @@ struct ProjectEditor: View {
         playback.webPlaybackFailed = false
         playback.videoPlaybackUnavailable = project.requiresLocalYouTubePlayback && local == nil
         playback.player.replaceCurrentItem(with: local.map { AVPlayerItem(url: $0) })
-        playback.syncNarration(project, settings: studio.settings)
+        playback.syncNarration(project, settings: studio.projectSpeech)
     }
 
     private func handleBusyChange(_ busy: Bool) {
@@ -2943,6 +2966,9 @@ struct ProjectEditor: View {
                 if selected { selectedSegmentIDs.insert(id) }
                 else { selectedSegmentIDs.remove(id) }
                 refreshEditorShortcutActions()
+                if selected, selectedSegmentIDs.count == 1, let row = selectedRows.first {
+                    AccessibilityNotification.Announcement(row.providerLabel).post()
+                }
             }
         )
     }
@@ -3017,12 +3043,17 @@ struct ProjectEditor: View {
     }
 
     private var bulkNarrationUnavailableReason: String? {
-        if selectedDescriptionIDs.isEmpty { return "Select one or more descriptions; transcript segments do not have narration." }
-        if studio.settings.ttsMode == "gemini" && !studio.hasApiKey {
-            return "Enter your Gemini API key in Settings → Gemini to generate Gemini narration."
+        if selectedDescriptionIDs.isEmpty { return "Select one or more descriptions." }
+        if studio.projectSpeech.ttsMode == "openai" && !studio.narrationReady {
+            if !studio.openAIReady { return "Verify your OpenAI API key in Settings > AI." }
+            if !ConnectivityService.shared.available(.openai) { return "OpenAI is offline." }
+            return "Choose an available OpenAI model and voice in Settings > Narration."
         }
-        if studio.settings.ttsMode == "gemini" && studio.isApiKeyInvalid {
-            return "The Gemini API key is invalid. Update it in Settings → Gemini to generate narration."
+        if studio.projectSpeech.ttsMode == "gemini" && !studio.settings.hasPersonalGeminiKey {
+            return "Enter your Gemini API key in Settings > AI to generate Gemini narration."
+        }
+        if studio.projectSpeech.ttsMode == "gemini" && studio.isApiKeyInvalid {
+            return "The Gemini API key is invalid. Update it in Settings > AI to generate narration."
         }
         return nil
     }
@@ -3290,7 +3321,7 @@ struct ProjectEditor: View {
                     SummaryReaderView(
                         markdown: project.summary,
                         model: summaryReader,
-                        settings: studio.settings,
+                        settings: studio.projectSpeech,
                         follow: followTranscript,
                         hasSummary: !project.summary.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
                         origin: project.summary.isEmpty ? nil : project.summaryOriginLabel,
@@ -3298,7 +3329,7 @@ struct ProjectEditor: View {
                         onEdit: { startSummaryEditing() }
                     ).onAppear {
                         if let text = searchSummarySelection {
-                            summaryReader.configure(markdown: project.summary, settings: studio.settings)
+                            summaryReader.configure(markdown: project.summary, settings: studio.projectSpeech)
                             let range = (summaryReader.plainText as NSString).range(of: text)
                             if range.location != NSNotFound { summaryReader.searchRevealRange = range }
                             searchSummarySelection = nil
@@ -3376,6 +3407,9 @@ struct ProjectEditor: View {
                                     }
                                     .foregroundStyle(row.color)
                                 }
+                                Text(row.providerLabel)
+                                    .font(.caption).foregroundStyle(.secondary)
+                                    .fixedSize(horizontal: false, vertical: true)
                                 if !row.isDescription {
                                     HStack(spacing: 8) {
                                         DescriptionOriginLabel(origin: cue.provenance)
@@ -4010,6 +4044,7 @@ struct ProjectEditor: View {
         shortcutActions.segmentCount = transcriptRows.count
         shortcutActions.selectedSegmentCount = selectedRows.count
         let singleRow = selectedSegmentIDs.count == 1 && selectedRows.count == 1 ? selectedRows.first : nil
+        shortcutActions.selectedProcessingSegmentID = singleRow?.segment.id
         shortcutActions.selectedSegmentKind = singleRow.map { $0.isDescription ? "descriptions" : "transcript" }
         shortcutActions.selectedSegmentHasAudio = singleRow?.segment.audio != nil
         shortcutActions.selectedSegmentAudioReady = singleRow.map { playableNarrationURL(for: $0.segment) != nil } ?? false
@@ -4027,12 +4062,13 @@ struct ProjectEditor: View {
         shortcutActions.hasGeneratedSummary = GeneratedContentComponent.summary.hasContent(in: project)
         shortcutActions.youtubeProject = project.isYouTubeURLProject
         shortcutActions.privateYouTubeProject = project.requiresLocalYouTubePlayback
+        shortcutActions.aiCommands = Set(OnlineRequirements.geminiCommands.filter { studio.readyForAI($0, project: project) })
         shortcutActions.hasApiKey = studio.hasApiKey
         shortcutActions.apiKeyVerified = studio.isApiKeyInvalid ? false : nil
         shortcutActions.geminiNarrationReady = studio.canUseGeminiNarration
         shortcutActions.aiProcessingBlocked = studio.isAIProcessingBlocked
-        shortcutActions.ttsUsesGemini = studio.settings.isGeminiNarration
-        shortcutActions.ttsUsesSarvam = ["sarvam","elevenlabs"].contains(studio.settings.ttsMode)
+        shortcutActions.ttsUsesGemini = studio.projectSpeech.isGeminiNarration
+        shortcutActions.ttsUsesSarvam = ["sarvam","elevenlabs","openai"].contains(studio.projectSpeech.ttsMode)
         shortcutActions.sarvamReady = studio.narrationReady
         shortcutActions.hasGeneratedThumbnails = !project.thumbnails.isEmpty
         shortcutActions.isSynthesizingNarration = studio.isSynthesizingNarration
@@ -4083,18 +4119,18 @@ struct ProjectEditor: View {
 
     private var editorWithPlaybackUpdates: some View {
         editorWithProjectUpdates
-        .onChange(of: playback.time) { _, _ in playback.syncNarration(project, settings: studio.settings) }
-        .onChange(of: playback.playing) { _, _ in playback.syncNarration(project, settings: studio.settings) }
+        .onChange(of: playback.time) { _, _ in playback.syncNarration(project, settings: studio.projectSpeech) }
+        .onChange(of: playback.playing) { _, _ in playback.syncNarration(project, settings: studio.projectSpeech) }
         .onChange(of: playback.videoPlaybackStarted) { _, _ in refreshEditorShortcutActions() }
-        .onChange(of: project.audioSources) { _, _ in playback.syncNarration(project, settings: studio.settings) }
-        .onChange(of: project.originalAudio) { _, _ in playback.syncNarration(project, settings: studio.settings) }
-        .onChange(of: project.duration) { _, _ in playback.syncNarration(project, settings: studio.settings) }
-        .onChange(of: studio.settings.narrationPlayback) { _, _ in playback.syncNarration(project, settings: studio.settings) }
-        .onChange(of: studio.settings.soundWhenNarrationOff) { _, _ in playback.syncNarration(project, settings: studio.settings) }
-        .onChange(of: studio.settings.soundWhenNarrationMissing) { _, _ in playback.syncNarration(project, settings: studio.settings) }
+        .onChange(of: project.audioSources) { _, _ in playback.syncNarration(project, settings: studio.projectSpeech) }
+        .onChange(of: project.originalAudio) { _, _ in playback.syncNarration(project, settings: studio.projectSpeech) }
+        .onChange(of: project.duration) { _, _ in playback.syncNarration(project, settings: studio.projectSpeech) }
+        .onChange(of: studio.projectSpeech.narrationPlayback) { _, _ in playback.syncNarration(project, settings: studio.projectSpeech) }
+        .onChange(of: studio.settings.soundWhenNarrationOff) { _, _ in playback.syncNarration(project, settings: studio.projectSpeech) }
+        .onChange(of: studio.settings.soundWhenNarrationMissing) { _, _ in playback.syncNarration(project, settings: studio.projectSpeech) }
         .onChange(of: playback.narrationEnabled) { _, enabled in
             ProjectPlaybackPreferences.setNarrationEnabled(enabled, folder: project.folder, projectID: project.id)
-            playback.syncNarration(project, settings: studio.settings)
+            playback.syncNarration(project, settings: studio.projectSpeech)
         }
         .onReceive(NotificationCenter.default.publisher(for: .vidiStudioProjectNarrationDidChange)) { notification in
             guard notification.userInfo?["projectID"] as? String == project.id,
@@ -4122,7 +4158,7 @@ struct ProjectEditor: View {
             studio.reload()
             if let updated = studio.selected {
                 if summaryEditMode { summaryDraftText = updated.summary; summaryDraftOrigin = updated.summaryOriginLabel }
-                playback.syncNarration(updated, settings: studio.settings)
+                playback.syncNarration(updated, settings: studio.projectSpeech)
             }
             refreshEditorShortcutActions()
         }
@@ -4146,10 +4182,10 @@ struct ProjectEditor: View {
 
     private var editorWithVoiceUpdates: some View {
         editorWithPlaybackUpdates
-        .onChange(of: studio.settings.systemVoice) { _, _ in playback.syncNarration(project, settings: studio.settings) }
-        .onChange(of: studio.settings.systemSpeechRate) { _, _ in playback.syncNarration(project, settings: studio.settings) }
-        .onChange(of: studio.settings.systemSpeechPitch) { _, _ in playback.syncNarration(project, settings: studio.settings) }
-        .onChange(of: studio.settings.systemSpeechVolume) { _, _ in playback.syncNarration(project, settings: studio.settings) }
+        .onChange(of: studio.projectSpeech.systemVoice) { _, _ in playback.syncNarration(project, settings: studio.projectSpeech) }
+        .onChange(of: studio.projectSpeech.systemSpeechRate) { _, _ in playback.syncNarration(project, settings: studio.projectSpeech) }
+        .onChange(of: studio.projectSpeech.systemSpeechPitch) { _, _ in playback.syncNarration(project, settings: studio.projectSpeech) }
+        .onChange(of: studio.projectSpeech.systemSpeechVolume) { _, _ in playback.syncNarration(project, settings: studio.projectSpeech) }
         .onChange(of: timelineVisible) { _, _ in refreshEditorShortcutActions() }
         .onChange(of: thumbnailImagesVisible) { _, _ in refreshEditorShortcutActions() }
     }
@@ -4181,7 +4217,8 @@ struct ProjectEditor: View {
     }
 
     private var aiShortcutAvailability: [Bool] {
-        [studio.hasApiKey, studio.isApiKeyInvalid, studio.canUseGeminiNarration, studio.isAIProcessingBlocked]
+        [studio.hasApiKey, studio.isApiKeyInvalid, studio.canUseGeminiNarration, studio.isAIProcessingBlocked, studio.narrationReady]
+            + OnlineRequirements.geminiCommands.sorted().map { studio.readyForAI($0, project: studio.selected) }
     }
 
     private var editorWithSearchUpdates: some View {
@@ -4392,6 +4429,7 @@ struct ProjectEditor: View {
                 SegmentFilterView(
                 title: segmentFilterTitle.replacingOccurrences(of: "…", with: ""),
                 origins: availableOrigins,
+                providerRows: sectionProviderRows,
                 showsAudio: tab != "transcript",
                 showsTranscript: tab != "descriptions",
                 options: filterSegmentOptions,
@@ -4960,14 +4998,16 @@ private struct SegmentEditor: View {
     let readFrame: ((Double) -> Void)?
     let canReanalyze: Bool
     let hasApiKey: Bool
+    let frameService: OnlineService?
+    let analysisService: OnlineService?
     let apiKeyVerified: Bool?
 
-    private var hasValidApiKey: Bool { hasApiKey && apiKeyVerified != false && ConnectivityService.shared.available(.gemini) }
+    private var hasValidApiKey: Bool { hasApiKey && apiKeyVerified != false }
     private var isApiKeyInvalid: Bool { hasApiKey && apiKeyVerified == false }
     let reanalyze: (Segment, String) -> Void
     let save: (TranscriptRow) -> Void
 
-    init(row: TranscriptRow, soundWhenTimingInvalid: Bool, initialHint: String = "", showIssues: @escaping (TranscriptRow, String, [TranscriptRow]) -> Void, duration: Double, transcript: [Segment], descriptions: [Segment], capturedScreenText: Binding<String?>, isReadingFrame: Bool, readFrame: ((Double) -> Void)?, canReanalyze: Bool, hasApiKey: Bool, apiKeyVerified: Bool? = nil, reanalyze: @escaping (Segment, String) -> Void, save: @escaping (TranscriptRow) -> Void) {
+    init(row: TranscriptRow, soundWhenTimingInvalid: Bool, initialHint: String = "", showIssues: @escaping (TranscriptRow, String, [TranscriptRow]) -> Void, duration: Double, transcript: [Segment], descriptions: [Segment], capturedScreenText: Binding<String?>, isReadingFrame: Bool, readFrame: ((Double) -> Void)?, canReanalyze: Bool, hasApiKey: Bool, frameService: OnlineService? = nil, analysisService: OnlineService? = nil, apiKeyVerified: Bool? = nil, reanalyze: @escaping (Segment, String) -> Void, save: @escaping (TranscriptRow) -> Void) {
         _row = State(initialValue: row)
         _reanalysisHint = State(initialValue: initialHint)
         self.showIssues = showIssues
@@ -4979,6 +5019,8 @@ private struct SegmentEditor: View {
         self.isReadingFrame = isReadingFrame
         self.readFrame = readFrame
         self.canReanalyze = canReanalyze
+        self.frameService = frameService
+        self.analysisService = analysisService
         self.hasApiKey = hasApiKey
         self.apiKeyVerified = apiKeyVerified
         self.reanalyze = reanalyze
@@ -5068,8 +5110,8 @@ private struct SegmentEditor: View {
                             }
                         }
                         .disabled(isReadingFrame || !hasValidApiKey)
-                        .help(!hasApiKey ? "Enter your Gemini API key in Settings → Gemini to read frame text" : isApiKeyInvalid ? "Gemini API key is invalid — enter a valid key in Settings → Gemini to read frame text" : "Read text from the video frame at the segment start time and use it as the description")
-                        .requiresInternet(.gemini)
+                        .help(hasValidApiKey ? "Extract visible text at this time" : "Check the screen text provider in Settings > AI")
+                        .requiresInternet(frameService)
                         .accessibilityHint("Replaces the description with text found at the segment start time.")
                     }
                 }
@@ -5084,29 +5126,14 @@ private struct SegmentEditor: View {
             }
             Group {
                 Section {
-                    if !hasApiKey {
-                        HStack(spacing: 6) {
-                            Image(systemName: "key.slash.fill")
-                                .foregroundStyle(.orange)
-                                .font(.caption)
-                            Text("Gemini API key required to re-analyze segments.")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                        }
-                    } else if isApiKeyInvalid {
-                        HStack(spacing: 6) {
-                            Image(systemName: "exclamationmark.octagon.fill")
-                                .foregroundStyle(.red)
-                                .font(.caption)
-                            Text("Gemini API key is invalid — update in Settings → Gemini to re-analyze segments.")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                        }
+                    if !canReanalyze {
+                        Label("Check the source, required results and Settings > AI.", systemImage: "exclamationmark.triangle")
+                            .font(.caption).foregroundStyle(.secondary)
                     }
                     TextEditor(text: $reanalysisHint)
                         .frame(minHeight: 120)
-                        .accessibilityLabel("Hint for Gemini")
-                        .accessibilityHint(row.isDescription ? "Enter optional guidance about the visual detail Gemini should examine in the selected time range." : "Enter optional guidance about dialogue or languages in the selected range. The hint is not inserted as transcript text.")
+                        .accessibilityLabel("Re-analysis hint")
+                        .accessibilityHint(row.isDescription ? "Enter optional guidance about the visual detail to examine in the selected time range." : "Enter optional guidance about dialogue or languages in the selected range. The hint is not inserted as transcript text.")
                     HStack {
                         Spacer()
                         Button {
@@ -5118,14 +5145,14 @@ private struct SegmentEditor: View {
                                 Text("Re-Analyze This Segment")
                             }
                         }
-                        .disabled(!canReanalyze || !hasValidApiKey || isReadingFrame || !row.segment.start.isFinite || !row.segment.end.isFinite || row.segment.start < 0 || row.segment.end <= row.segment.start || row.segment.end > duration)
+                        .disabled(!canReanalyze || isReadingFrame || !row.segment.start.isFinite || !row.segment.end.isFinite || row.segment.start < 0 || row.segment.end <= row.segment.start || row.segment.end > duration)
                         .keyboardShortcut("r", modifiers: [.command, .option])
-                        .help(!hasApiKey ? "Enter your Gemini API key in Settings → Gemini to re-analyze this segment" : isApiKeyInvalid ? "Gemini API key is invalid — enter a valid key in Settings → Gemini to re-analyze this segment" : (row.isDescription ? "Look closely at this time range using the optional hint and adjust nearby descriptions to fit. Generate a transcript and summary first." : "Generate transcript segments using the selected range, multilingual settings and optional hint. No transcript or summary is required. Audio-only transcription models use the configured YouTube video transcription model for range analysis."))
-                        .requiresInternet(.gemini)
-                        .accessibilityHint("Uses the separate Gemini hint to update this range and nearby segments. Use Undo Segment Edit to restore them.")
+                        .help("Analyze the selected time range and its immediate neighbors with the configured provider.")
+                        .requiresInternet(analysisService)
+                        .accessibilityHint("Uses the optional hint to update this range and nearby segments. Use Undo Segment Edit to restore them.")
                     }
                 } header: {
-                    Text("Hint for Gemini (Optional)")
+                    Text("Re-analysis hint (Optional)")
                 }
             }
             }
@@ -5386,6 +5413,10 @@ private struct SegmentFilterView: View {
     let duration: Double
     let onApply: (SegmentFilter) -> Void
 
+    let textProviders: [(String, String)]
+    let narrationProviders: [(String, String)]
+    @State private var textProvider: String
+    @State private var narrationProvider: String
     @State private var selectedOrigins: Set<DescriptionOrigin>
     @State private var audio: SegmentAudioFilter
     @State private var ranges: SegmentRangeFilter
@@ -5396,7 +5427,7 @@ private struct SegmentFilterView: View {
             availableIDs: Set(options.map(\.id)))
     }
 
-    init(title: String, origins: [DescriptionOrigin], showsAudio: Bool, showsTranscript: Bool, options: [SegmentFilterOption], duration: Double, initial: SegmentFilter,
+    init(title: String, origins: [DescriptionOrigin], providerRows: [TranscriptRow], showsAudio: Bool, showsTranscript: Bool, options: [SegmentFilterOption], duration: Double, initial: SegmentFilter,
          onApply: @escaping (SegmentFilter) -> Void) {
         self.title = title
         self.origins = origins
@@ -5405,6 +5436,10 @@ private struct SegmentFilterView: View {
         self.options = options
         self.duration = duration
         self.onApply = onApply
+        textProviders = SegmentProvider.options(providerRows.map(\.textProvider), keeping: initial.textProvider)
+        narrationProviders = SegmentProvider.options(providerRows.filter(\.isDescription).map(\.narrationProvider), keeping: initial.narrationProvider)
+        _textProvider = State(initialValue: initial.textProvider)
+        _narrationProvider = State(initialValue: initial.narrationProvider)
         _selectedOrigins = State(initialValue: initial.origins)
         _audio = State(initialValue: initial.audio)
         _ranges = State(initialValue: initial.ranges)
@@ -5420,6 +5455,14 @@ private struct SegmentFilterView: View {
                     duration: duration, ranges: $ranges)
                 if let rangeError {
                     Text(rangeError).foregroundStyle(.red).accessibilityLabel("Filter error. \(rangeError)")
+                }
+                Section("Providers") {
+                    ProviderChoice(title: "Text provider", id: "filter-text-provider", value: $textProvider,
+                                   options: textProviders, icon: "sparkles")
+                    if showsAudio {
+                        ProviderChoice(title: "Narration provider", id: "filter-narration-provider",
+                                       value: $narrationProvider, options: narrationProviders, icon: "waveform")
+                    }
                 }
                 Section("Origin") {
                     if origins.isEmpty {
@@ -5454,12 +5497,13 @@ private struct SegmentFilterView: View {
                     onApply(SegmentFilter())
                     dismiss()
                 }
-                .disabled(selectedOrigins.isEmpty && audio == .all && !ranges.isActive)
+                .disabled(selectedOrigins.isEmpty && audio == .all && textProvider == "all" && narrationProvider == "all" && !ranges.isActive)
                 Spacer()
                 Button("Cancel", role: .cancel) { dismiss() }
                 Button("Apply Filter", systemImage: "line.3.horizontal.decrease.circle") {
                     guard rangeError == nil else { return }
-                    onApply(SegmentFilter(origins: selectedOrigins, audio: audio, ranges: ranges))
+                    onApply(SegmentFilter(origins: selectedOrigins, audio: audio, textProvider: textProvider,
+                                          narrationProvider: narrationProvider, ranges: ranges))
                     dismiss()
                 }
                 .keyboardShortcut(.defaultAction)

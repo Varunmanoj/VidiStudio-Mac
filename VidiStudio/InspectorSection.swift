@@ -6,7 +6,13 @@ struct InspectorSection<Content: View>: View {
     private let content: Content
     @AppStorage private var expanded: Bool
 
-    init(_ title: String, id: String? = nil, @ViewBuilder content: () -> Content) {
+    @Binding private var focusRequest: Bool
+    @FocusState private var keyboardFocus: Bool
+    @AccessibilityFocusState private var accessibilityFocus: Bool
+
+    init(_ title: String, id: String? = nil, focusRequest: Binding<Bool> = .constant(false),
+         @ViewBuilder content: () -> Content) {
+        _focusRequest = focusRequest
         self.title = title
         self.content = content()
         _expanded = AppStorage(wrappedValue: true, "inspectorSection.\(id ?? title).expanded")
@@ -31,6 +37,17 @@ struct InspectorSection<Content: View>: View {
                     // Keep the native disclosure role separate from the heading role.
                     DisclosureGroup(isExpanded: disclosureBinding) { EmptyView() } label: { EmptyView() }
                         .fixedSize()
+                        .focused($keyboardFocus)
+                        .accessibilityFocused($accessibilityFocus)
+                        .task(id: focusRequest) {
+                            guard focusRequest else { return }
+                            expanded = true
+                            await Task.yield()
+                            guard !Task.isCancelled else { return }
+                            keyboardFocus = true
+                            accessibilityFocus = true
+                            focusRequest = false
+                        }
                         .accessibilityLabel("\(title), \(disclosureState)")
                         .accessibilityValue(disclosureState)
                         .accessibilityHint(expanded ? "Collapse \(title)" : "Expand \(title)")

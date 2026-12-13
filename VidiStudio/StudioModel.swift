@@ -32,6 +32,7 @@ struct Segment: Codable, Identifiable, Hashable {
     var audioOrigin: String?
     var transcriptionAudioSource: AudioSourceProvenance?
     var audioSourceName: String?
+    var processing: ProcessingRefs?
 
     var provenance: DescriptionOrigin { DescriptionOrigin(rawValue: origin ?? "") ?? .unknown }
 
@@ -409,6 +410,7 @@ enum NarrationVoiceFormatting {
         switch (engine ?? "").trimmingCharacters(in: .whitespacesAndNewlines).lowercased() {
         case "elevenlabs": return "ElevenLabs Voices"
         case "sarvam": return "Sarvam Voices"
+        case "openai": return "OpenAI Voices"
         case "gemini": return "Gemini Voices"
         case "system": return "Apple Voices"
         case "windows-core": return "Windows OneCore"
@@ -622,6 +624,7 @@ struct StudioProject: Codable, Identifiable {
         youtubePrivateChannelID ?? (youtubeMetadata?.visibility == "private" ? youtubeMetadata?.channelID ?? "" : nil)
     }
     var youtubeURL: String?
+    var youtubeVideoID: String?
     var youtubePlaybackVideo: YouTubePlaybackVideo?
     var localYouTubePlaybackURL: URL? {
         guard isYouTubeURLProject, let asset = youtubePlaybackVideo,
@@ -660,6 +663,7 @@ struct StudioProject: Codable, Identifiable {
     var audioSources: AudioSourceSettings?
     var transcriptAudioSource: AudioSourceProvenance?
     var exportAudioSources: [String: AudioSourceProvenance]?
+    var youtubeCaptionSource: LegacyCaptionSource?
     var transcriptGenerated: Bool?
     var summaryGenerated: Bool?
     var descriptionsGenerated: Bool?
@@ -947,7 +951,15 @@ struct ImportTimingRow: Codable, Identifiable, Hashable {
     var id: Int { sourceLine }
 }
 
+struct ImportTimingEvidence: Codable {
+    var provider: String
+    var model: String
+    var returnedModel: String?
+    var rows: [ImportTimingRow]
+}
+
 struct ImportTimingProposal: Codable {
+    var timingProposal: ImportTimingEvidence?
     var rows: [ImportTimingRow]
     var aiGenerated: Bool?
     var reviewed: Bool?
@@ -980,6 +992,7 @@ struct AudioSourceProvenance: Codable, Hashable {
     var origin: String
     var sourceName: String?
     var youtubeURL: String?
+    var youtubeVideoID: String?
     var sha256: String?
     var adSource: String?
     var adSourceName: String?
@@ -1263,6 +1276,18 @@ struct StudioSettings: Codable, Equatable {
         set { KeychainStore.write(newValue) }
     }
     var aiProvider = "developer"
+    var localAIProvider = "gemini-developer"
+    var localProviderOverrides: [String: String] = [:]
+    var youtubeNarration: NarrationPreferences?
+    var openAIProfile = "balanced"
+    var openAIReasoning = "medium"
+    var openAIDetail = "low"
+    var openAIModels: [String: String] = [:]
+    var openAIModelIDs: [String] = []
+    var openAIKeyValid = false
+    var openAISpeechModel = "gpt-realtime-2.1-mini"
+    var openAIVoice = "marin"
+    var openAIKey: String { KeychainStore.openAI.read() ?? "" }
     // Preserve inactive account-branch preferences when opening the same local settings here.
     var managedSelections: [String: String]?
     var vertexAuth = "signin"
@@ -1307,7 +1332,7 @@ struct StudioSettings: Codable, Equatable {
     var hasPersonalGeminiKey: Bool {
         !apiKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
-    var developerModeEnabled: Bool { developerMode && hasPersonalGeminiKey }
+    var developerModeEnabled: Bool { developerMode && (hasPersonalGeminiKey || openAIKeyValid) }
     var ttsMode = "system" {
         didSet {
             if usesCloudNarration && summarySpeech == nil { summarySpeech = initialSummarySpeech }
@@ -1366,6 +1391,7 @@ struct StudioSettings: Codable, Equatable {
     static var url: URL { FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support/VidiStudio/config.json") }
 
     var narrationSignature: String {
+        if ttsMode == "openai" { return "openai|\(openAIVoice)|\(openAISpeechModel)" }
         if ttsMode == "elevenlabs" { return (elevenlabsSpeech ?? ElevenLabsSpeechSettings()).signature }
         if ttsMode == "sarvam" { return sarvamSpeech.signature }
         if isGeminiNarration {
@@ -1398,6 +1424,7 @@ struct StudioSettings: Codable, Equatable {
     }
 
     var currentNarrationEngine: String {
+        if ttsMode == "openai" { return "openai" }
         if ttsMode == "elevenlabs" { return "elevenlabs" }
         if ttsMode == "sarvam" { return "sarvam" }
         if ttsMode == "gemini" { return "gemini" }
@@ -1406,6 +1433,7 @@ struct StudioSettings: Codable, Equatable {
     }
 
     var currentNarrationVoice: String {
+        if ttsMode == "openai" { return openAIVoice.capitalized }
         if ttsMode == "elevenlabs" { return (elevenlabsSpeech?.voiceName.isEmpty == false ? elevenlabsSpeech?.voiceName : elevenlabsSpeech?.voice) ?? "" }
         if ttsMode == "sarvam" { return sarvamSpeech.selected.voice.isEmpty ? "Default voice" : sarvamSpeech.selected.voice }
         if isGeminiNarration {
@@ -1423,7 +1451,7 @@ struct StudioSettings: Codable, Equatable {
     @MainActor var currentNarrationLanguage: String {
         if ttsMode == "elevenlabs" { return elevenlabsSpeech?.language == "auto" ? "Automatic" : (Locale.current.localizedString(forLanguageCode: elevenlabsSpeech?.language ?? "") ?? "Automatic") }
         if ttsMode == "sarvam" { return SarvamCatalog.shared.languages[sarvamSpeech.selected.language] ?? sarvamSpeech.selected.language }
-        if isGeminiNarration { return "Multilingual" }
+        if isGeminiNarration || ttsMode == "openai" { return "Multilingual" }
         if ttsMode == "piper" {
             return PiperVoiceManager.shared.voice(id: piperVoiceSignature)?.languageLabel ?? "Unknown"
         }
@@ -1759,6 +1787,7 @@ final class StudioModel {
     @ObservationIgnored private var settingsPersistenceEnabled = false
     @ObservationIgnored private var applyingExternalSettings = false
     var settingsSection = "Appearance"
+    var voiceSettingsSource = "local"
     var isMakingAICopy = false
     var busy = false
     var processingSection: String?
@@ -1774,7 +1803,7 @@ final class StudioModel {
     func takeGenerationAnnouncement() -> String? {
         announcedGenerationStages.take(stage: generationAnnouncementStage)
     }
-    var activeAIProcessing: (projectID: String, provider: String)?
+    var activeAIProcessing: (projectID: String, provider: String, model: String?)?
     var contentTransferCommand: String?
     var contentTransferProgress: Double?
     /// Ordered analysis stages for the run in progress (for example
@@ -1906,6 +1935,8 @@ final class StudioModel {
     var vertexConnectionVerified = false
     var vertexConnectionMessage = ""
     var vertexConnectionIssue: UserFacingIssue?
+    var openAIKeyMessage = ""
+    var openAIKeyStatus = "unchecked"
     var apiKeyCheckFailureMessage: String? = nil
     var apiKeyVerified: Bool? = nil
     /// Non-nil after a quota, billing, or service-level Gemini failure. It
@@ -1929,7 +1960,8 @@ final class StudioModel {
             $0.usable(active: activeAIConnection, restrictedVertexProject: vertexProjectRestricted, activeServiceFailed: aiServiceIssue != nil)
         }
     }
-    var hasApiKey: Bool { !developerKeyRequired && !configuredAIConnections.isEmpty }
+    var geminiReady: Bool { !readyAIConnections.isEmpty && ConnectivityService.shared.available(.gemini) }
+    var hasApiKey: Bool { (!developerKeyRequired && !configuredAIConnections.isEmpty) || openAIReady }
     var canUsePersonalGeminiNarration: Bool {
         readyAIConnections.contains { $0.supports(existingBucketVideo: false, narration: true) } && ConnectivityService.shared.available(.gemini)
     }
@@ -1979,23 +2011,28 @@ final class StudioModel {
             if !received { sarvamModelStatus = "Using saved models" }
         }
     }
-    var narrationMenuSignature: String { "\(settings.ttsMode)|\(settings.elevenlabsKeyStatus)|\(settings.elevenlabsCredentialRevision)|\(settings.sarvamKeyStatus)|\(settings.sarvamCredentialRevision)|\(narrationReady)" }
-    var narrationReady: Bool {
+    var narrationMenuSignature: String { "\(projectSpeech.ttsMode)|\(settings.elevenlabsKeyStatus)|\(settings.elevenlabsCredentialRevision)|\(settings.sarvamKeyStatus)|\(settings.sarvamCredentialRevision)|\(narrationReady)" }
+    var narrationReady: Bool { speechReady(projectSpeech) }
+    func speechReady(_ settings: StudioSettings) -> Bool {
+        if settings.ttsMode == "openai" {
+            return openAIReady && settings.openAIChoices("tts_audio").contains(settings.openAISpeechModel)
+                && OpenAICatalog.bundled?.voices.contains(settings.openAIVoice) == true
+                && ConnectivityService.shared.available(.openai)
+        }
         if settings.ttsMode == "elevenlabs" { return !settings.elevenlabsApiKey.isEmpty && settings.elevenlabsKeyStatus != "invalid" && !(settings.elevenlabsSpeech?.voice.isEmpty ?? true) && ConnectivityService.shared.available(.elevenlabs) }
         if settings.ttsMode == "sarvam" { return settings.hasSarvamApiKey && settings.sarvamKeyStatus != "invalid" && ConnectivityService.shared.available(.sarvam) }
         return settings.ttsMode != "gemini" || canUsePersonalGeminiNarration
     }
-    var currentNarrationVoice: String { settings.currentNarrationVoice }
+    var currentNarrationVoice: String { projectSpeech.currentNarrationVoice }
     var currentNarrationVoiceLabel: String { currentNarrationVoice }
     var currentNarrationSummary: String {
-        NarrationVoiceFormatting.combinedLabel(voice: currentNarrationVoiceLabel, engine: settings.currentNarrationEngine)
+        NarrationVoiceFormatting.combinedLabel(voice: currentNarrationVoiceLabel, engine: projectSpeech.currentNarrationEngine)
     }
-    var hasValidApiKey: Bool { canUseAI(for: selected) }
+    var hasValidApiKey: Bool { readyForAI("translate-results", project: selected) }
     func canUseAI(for project: StudioProject?) -> Bool {
-        let ready = !readyAIConnections.isEmpty
-        return ready && ConnectivityService.shared.available(.gemini)
+        readyForAI("analyze", project: project)
     }
-    var canAnalyzeSelectedVideo: Bool { selected?.requiresLocalYouTubePlayback != true && hasValidApiKey }
+    var canAnalyzeSelectedVideo: Bool { selected?.requiresLocalYouTubePlayback != true && geminiReady }
     func onlineReason(_ command: String, project: StudioProject? = nil, extra: [String] = []) -> String? {
         OnlineRequirements.services(command, project: project ?? selected, settings: settings, extra: extra)
             .compactMap { ConnectivityService.shared.reason($0) }.first
@@ -2250,7 +2287,7 @@ final class StudioModel {
         var legacyApiKey: String?
         if let url = Bundle.main.resourceURL?.appendingPathComponent("Engine/_internal/ai-defaults.json"),
            let data = try? Data(contentsOf: url), let defaults = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
-            for key in ["models", "prompts", "apiVersion", "videoProcessing", "legacyPromptDefaults"] { merged[key] = defaults[key] }
+            for key in ["models", "prompts", "apiVersion", "videoProcessing", "legacyPromptDefaults", "openAIModels", "openAISpeechModel", "openAIVoice"] { merged[key] = defaults[key] }
         }
         if let data = try? Data(contentsOf: StudioSettings.url), let stored = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
             let saved = PromptDefaults.upgrading(stored, defaults: merged)
@@ -2310,13 +2347,16 @@ final class StudioModel {
         let orphanBucket = settings.vertexProject.isEmpty && !settings.vertexBucket.isEmpty
         if orphanBucket { settings.selectVertexProject("") }
         let migratedNarrationPlayback = settings.normalizeNarrationPlayback()
+        if settings.youtubeNarration == nil {
+            settings.youtubeNarration = NarrationPreferences(settings)
+        }
         // One-time migration: move any plaintext key left in config.json into the Keychain,
         // then re-save so the on-disk file no longer contains it.
         var migratedApiKey = false
         if let legacyApiKey, !legacyApiKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             if KeychainStore.containsValue() || KeychainStore.write(legacyApiKey) { migratedApiKey = true }
         }
-        let resetDeveloperMode = settings.developerMode && !settings.hasPersonalGeminiKey
+        let resetDeveloperMode = settings.developerMode && !settings.hasPersonalGeminiKey && !settings.openAIKeyValid
         if resetDeveloperMode { settings.developerMode = false }
         settingsPersistenceEnabled = true
         if resetDeveloperMode || orphanBucket || migratedLibrary || seededCaptionDisplayMode || migratedSpeechEngine || migratedApiKey || migratedVideoProcessing || migratedNarrationPlayback { persistSettings(reloadProjects: false) }
@@ -3067,10 +3107,7 @@ final class StudioModel {
         let configuration = directory.appendingPathComponent("config.json")
         do {
             try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
-            var executionDict = (try? JSONSerialization.jsonObject(with: JSONEncoder().encode(settings))) as? [String: Any] ?? [:]
-            let apiKey = settings.apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
-            if !apiKey.isEmpty { executionDict["apiKey"] = apiKey }
-            let configData = try JSONSerialization.data(withJSONObject: executionDict)
+            let configData = try JSONEncoder().encode(settings)
             try configData.write(to: configuration, options: .atomic)
             try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: configuration.path)
             apiKeyVerificationMessage = nil
@@ -3093,7 +3130,7 @@ final class StudioModel {
         guard value != settings.apiKey else { return }
         DeveloperKeyVerification.shared.invalidate()
         settings.apiKey = value
-        if !settings.hasPersonalGeminiKey { settings.developerMode = false }
+        if !settings.hasPersonalGeminiKey && !settings.openAIKeyValid { settings.developerMode = false }
         aiServiceIssue = nil
         apiKeyVerified = nil
         apiKeyVerificationMessage = nil
@@ -3116,43 +3153,19 @@ final class StudioModel {
         persistSettings(reloadProjects: false)
     }
     func geminiModels(for stage: String) -> [GeminiModelOption] {
-        if stage == "transcript" {
-            let options = geminiModelsLoaded ? availableGeminiModels :
-                (settings.models[stage].map { [GeminiModelOption(name: $0)] } ?? [])
-            return options.filter { $0.name.localizedCaseInsensitiveContains("transcribe") &&
-                !$0.name.localizedCaseInsensitiveContains("live") }
+        guard let policy = VertexModelPolicy.bundled else { return [] }
+        let allowed = policy.preferred[policy.stages[stage] ?? "multimodal"] ?? []
+        return allowed.compactMap { name in
+            geminiModelsLoaded ? availableGeminiModels.first(where: { $0.name == name }) : GeminiModelOption(name: name)
         }
-        guard geminiModelsLoaded else {
-            return settings.models[stage].map { [GeminiModelOption(name: $0)] } ?? []
-        }
-        let specializedTerms = ["tts", "transcribe", "image", "embedding", "live", "computer-use", "robotics", "research"]
-        let general = availableGeminiModels.filter { option in
-            !specializedTerms.contains { option.name.localizedCaseInsensitiveContains($0) }
-        }
-        if stage == "tts_audio" {
-            return availableGeminiModels.filter { $0.name.localizedCaseInsensitiveContains("tts") }
-        }
-        return general
     }
+
     private func chooseAvailableGeminiModels() {
-        let priorities: [String: [String]] = [
-            "transcript": ["gemini-3.5-transcribe"],
-            "tts_audio": ["gemini-3.8-flash-lite-tts", "gemini-3.8-flash-tts", "gemini-3.1-flash-tts-preview", "gemini-2.5-flash-preview-tts"],
-        ]
-        let groups = VertexModelPolicy.bundled?.projectModelGroups.filter { !$0.signInOnly } ?? []
-        for row in groups.flatMap(\.rows) {
-            let options = geminiModels(for: row.stage)
-            guard !options.isEmpty else { continue }
-            let current = settings.models[row.id] ?? ""
-            guard !options.contains(where: { $0.name == current }) else { continue }
+        // A saved model change can change cost. Only seed absent task settings.
+        for row in (VertexModelPolicy.bundled?.projectModelGroups ?? []).filter({ !$0.signInOnly }).flatMap(\.rows) {
+            guard settings.models[row.id]?.isEmpty != false else { continue }
             let inherited = settings.models[row.fallback ?? row.stage]
-            let preferred = options.first(where: { $0.name == inherited })
-                ?? priorities[row.stage]?.compactMap { name in options.first { $0.name == name } }.first
-                ?? options.first(where: { $0.name == "gemini-3.8-flash" })
-                ?? options.first(where: { $0.name == "gemini-3.5-flash" })
-                ?? options.first(where: { $0.name == "gemini-2.5-flash" })
-                ?? options.first
-            settings.models[row.id] = preferred?.name
+            settings.models[row.id] = inherited ?? geminiModels(for: row.stage).first?.name
         }
     }
     @ObservationIgnored private var regenerationPromptOpen = false
@@ -3244,7 +3257,7 @@ final class StudioModel {
             return extra[idx + 1]
         }()
         let targetSegment = targetSegmentID.flatMap { id in current.cues.first(where: { $0.id == id }) }
-        let selectedEngine = settings.currentNarrationEngine
+        let selectedEngine = projectSpeech.currentNarrationEngine
         let selectedVoice = currentNarrationVoice
         var existingLabels: [String] = []
         var hasDifferentVoice = false
@@ -3309,16 +3322,27 @@ final class StudioModel {
     }
 
     @discardableResult
-    func authorizeAIConnection(for command: String, project: StudioProject?) -> Bool {
+    func authorizeAIConnection(for command: String, project: StudioProject?, extra: [String] = []) -> Bool {
         if project?.requiresLocalYouTubePlayback == true, OnlineRequirements.privateYouTubeAnalysisCommands.contains(command) {
             present(UserFacingIssue(title: "AI Analysis Unavailable", message: YouTubeVideo.privateAnalysisMessage), context: command)
             return false
         }
-        if OnlineRequirements.narrationCommands.contains(command), ["sarvam", "elevenlabs"].contains(settings.ttsMode), !narrationReady {
-            present(UserFacingIssue(title: "Narration Unavailable", message: "Check your personal voice settings."), context: command)
-            return false
+        if OnlineRequirements.narrationCommands.contains(command) {
+            let speech = project == nil ? voiceSettings : settings.narration(forYouTube: project?.isYouTubeURLProject == true)
+            guard speechReady(speech) else {
+                present(UserFacingIssue(title: "Narration Unavailable", message: "Check the selected voice and provider in Settings."), context: command)
+                return false
+            }
+            return true
         }
-        guard OnlineRequirements.requiresAIConnection(command, usesGeminiNarration: settings.isGeminiNarration) else { return true }
+        if !OnlineRequirements.tasks(command, extra: extra).isEmpty {
+            guard readyForAI(command, project: project, extra: extra) else {
+                present(UserFacingIssue(title: "AI Connection Required", message: "Check the selected providers, models and API keys in Settings > AI."), context: command)
+                return false
+            }
+            return true
+        }
+        guard OnlineRequirements.requiresAIConnection(command, usesGeminiNarration: false) else { return true }
         let requiresCloudAnalysis = (project?.referencesCloudVideo == true ||
             (project?.cloudVideo?["size"].flatMap { Int64($0) } ?? 0) > LocalVideoFilePolicy.maximumSizeBytes)
             && OnlineRequirements.videoAICommands.contains(command)
@@ -3390,7 +3414,7 @@ final class StudioModel {
             error = nil
             engineCheckStatus = .checking
         }
-        let target = project ?? (["vertex-connect", "vertex-disconnect", "vertex-check", "cloud-import", "cloud-create", "cloud-browse", "cloud-preview", "cloud-list", "cloud-projects", "cloud-object-rename", "cloud-object-delete", "check-sarvam-key", "list-sarvam-models", "import-video", "import-youtube", "doctor", "validate-config", "list-models", "check-api-key"].contains(command) ? nil : selected)
+        let target = project ?? (["vertex-connect", "vertex-disconnect", "vertex-check", "cloud-import", "cloud-create", "cloud-browse", "cloud-preview", "cloud-list", "cloud-projects", "cloud-object-rename", "cloud-object-delete", "check-sarvam-key", "list-sarvam-models", "import-video", "import-youtube", "doctor", "validate-config", "list-models", "check-api-key", "check-openai-key"].contains(command) ? nil : selected)
         if let target, !regenerationConfirmed, !confirmRegeneration(command, project: target, extra: extra) {
             if let cleanupURL { try? FileManager.default.removeItem(at: cleanupURL) }
             completion?(nil)
@@ -3410,7 +3434,7 @@ final class StudioModel {
             completion?(nil)
             return
         }
-        guard authorizeAIConnection(for: command, project: target) else {
+        guard authorizeAIConnection(for: command, project: target, extra: extra) else {
             if let cleanupURL { try? FileManager.default.removeItem(at: cleanupURL) }
             completion?(nil)
             return
@@ -3494,7 +3518,7 @@ final class StudioModel {
             command, project: target, settings: settings, extra: extra).contains(.gemini)
         var requestConfiguration = configurationURL
         var requestCleanup = [cleanupURL].compactMap { $0 }
-        if requestConfiguration == nil, OnlineRequirements.requiresAIConnection(command, usesGeminiNarration: settings.isGeminiNarration) {
+        if requestConfiguration == nil, OnlineRequirements.requiresAIConnection(command, usesGeminiNarration: true) {
             let directory = FileManager.default.temporaryDirectory.appendingPathComponent("vidistudio-ai-\(UUID().uuidString)")
             do {
                 try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
@@ -3581,13 +3605,20 @@ final class StudioModel {
         ]) { _, new in new }
         environment.removeValue(forKey: "VIDISTUDIO_VERTEX_KEY")
         environment.removeValue(forKey: "VIDISTUDIO_API_KEY")
-        if !apiKey.isEmpty {
+        let services = OnlineRequirements.services(command, project: target, settings: settings, extra: extra)
+        let openAIKey = services.contains(.openai) ? settings.openAIKey : ""
+        let openAIRevision = DeveloperKeyVerification.openAI.revision
+        for name in ["OPENAI_API_KEY", "VIDISTUDIO_OPENAI_API_KEY", "VIDISTUDIO_SARVAM_API_KEY", "VIDISTUDIO_ELEVENLABS_API_KEY"] {
+            environment.removeValue(forKey: name)
+        }
+        if !openAIKey.isEmpty { environment["VIDISTUDIO_OPENAI_API_KEY"] = openAIKey }
+        if services.contains(.gemini) && !apiKey.isEmpty {
             environment["VIDISTUDIO_API_KEY"] = apiKey
         }
         environment.removeValue(forKey: "VIDISTUDIO_USE_GOOGLE_CLOUD_ANALYSIS")
-        if settings.hasSarvamApiKey { environment["VIDISTUDIO_SARVAM_API_KEY"] = settings.sarvamApiKey }
+        if services.contains(.sarvam), settings.hasSarvamApiKey { environment["VIDISTUDIO_SARVAM_API_KEY"] = settings.sarvamApiKey }
         environment.removeValue(forKey:"VIDISTUDIO_ELEVENLABS_API_KEY")
-        if settings.ttsMode == "elevenlabs" { environment["VIDISTUDIO_ELEVENLABS_API_KEY"] = settings.elevenlabsApiKey }
+        if services.contains(.elevenlabs) { environment["VIDISTUDIO_ELEVENLABS_API_KEY"] = settings.elevenlabsApiKey }
         task.environment = environment
         let output = Pipe(); task.standardOutput = output
         let stderr = Pipe(); task.standardError = stderr
@@ -3639,7 +3670,7 @@ final class StudioModel {
                 for try await line in output.fileHandleForReading.bytes.lines {
                     guard let data = line.data(using: .utf8), let event = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { continue }
                     if let target, let provider = event["activeAIProcessingProvider"] as? String {
-                        activeAIProcessing = (target.id, provider)
+                        activeAIProcessing = (target.id, provider, event["activeAIProcessingModel"] as? String)
                     }
                     if ["vertex-connect", "vertex-disconnect", "vertex-check"].contains(command),
                        event["networkActive"] == nil, let status = event["message"] as? String {
@@ -3675,6 +3706,13 @@ final class StudioModel {
                     if event["narrationProvider"] as? String == "sarvam", sarvamKey == settings.sarvamApiKey, let status = event["sarvamKeyStatus"] as? String { settings.sarvamKeyStatus = status; sarvamKeyMessage = event["sarvamKeyMessage"] as? String ?? (status == "verified" ? "API key verified" : "") }
                     if event["failureKind"] as? String == "connectivity" { ConnectivityService.shared.check() }
                     if event["networkActive"] != nil { continue }
+                    if command == "check-openai-key" {
+                        handleOpenAIKeyResult(event, key: openAIKey, revision: openAIRevision)
+                        continue
+                    }
+                    if event["provider"] as? String == "openai", event["keyStatus"] as? String == "invalid" {
+                        handleOpenAIKeyResult(event, key: openAIKey, revision: openAIRevision)
+                    }
                     if isKeyCheck && (keyRevision != DeveloperKeyVerification.shared.revision || checkedKey != settings.apiKey.trimmingCharacters(in: .whitespacesAndNewlines)) { continue }
                     if event["keyStatus"] as? String == "missing" {
                         keyCheckGotVerdict = true
@@ -3815,7 +3853,7 @@ final class StudioModel {
                     if eventIsError && !connectionWatch.interrupted && !(makingAICopy && cancellationRequested) {
                         let detail = eventMessage ?? "The operation stopped without further details."
                         let failureKind = event["aiFailureKind"] as? String
-                        if !vertexSettingsCheck, usesAIConnection, activeAIConnection == requestAIConnection,
+                        if !vertexSettingsCheck, usesAIConnection, event["provider"] as? String != "openai", activeAIConnection == requestAIConnection,
                            let aiIssue = AIServiceIssue.detect(detail, connection: requestAIConnection, failureKind: failureKind) {
                             aiServiceIssue = aiIssue
                         }
@@ -4069,7 +4107,7 @@ final class StudioModel {
     static func isAICommand(_ command: String) -> Bool {
         ["transcribe", "generate-summary", "generate-ad-cues", "analyze", "regenerate-all",
          "reanalyze-segment", "reanalyze-transcript-segment", "rewrite-cue", "capture-frame",
-         "check-api-key", "list-models", "validate-config", "import-youtube", "align-imported-text",
+         "check-openai-key", "check-api-key", "list-models", "validate-config", "import-youtube", "align-imported-text",
          "synthesize-tts", "prepare-analysis-video"].contains(command)
     }
 

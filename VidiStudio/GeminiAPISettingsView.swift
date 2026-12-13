@@ -128,6 +128,7 @@ struct GeminiAPISettingsView: View {
 
     var body: some View {
         outputLanguageSections
+        OpenAISettingsSections(studio: studio)
         developerSettings
     }
 
@@ -167,9 +168,7 @@ struct GeminiAPISettingsView: View {
                         }
                     }
 
-                Image(systemName: keyStatusSymbol)
-                    .foregroundStyle(keyStatusColor)
-                    .help(keyStatusLabel).accessibilityLabel(keyStatusLabel)
+                APIKeyStatusIcon(symbol: keyStatusSymbol, color: keyStatusColor, label: keyStatusLabel)
                     .accessibilityIdentifier("gemini-key-status")
 
                 if hasApiKey {
@@ -284,7 +283,7 @@ struct GeminiAPISettingsView: View {
                     modelPicker(row)
                 }
             } header: {
-                Text(group.title).accessibilityAddTraits(.isHeader).accessibilityHeading(.h2)
+                Text("Gemini · " + group.title).accessibilityAddTraits(.isHeader).accessibilityHeading(.h2)
             }
         }
         Section {
@@ -312,7 +311,7 @@ struct GeminiAPISettingsView: View {
 
     private func modelBinding(_ row: VertexModelPolicy.ProjectModelRow) -> Binding<String> {
         Binding(
-            get: { studio.settings.models[row.id] ?? "" },
+            get: { studio.settings.models[row.id] ?? studio.settings.models[row.fallback ?? row.stage] ?? "" },
             set: { value in
                 guard studio.canChooseDeveloperModels, studio.geminiModels(for: row.stage).contains(where: { $0.name == value }) else { return }
                 studio.settings.models[row.id] = value
@@ -323,7 +322,10 @@ struct GeminiAPISettingsView: View {
     private func modelPicker(_ row: VertexModelPolicy.ProjectModelRow) -> some View {
         let selection = modelBinding(row)
         let groups = modelGroups(for: row.stage)
+        let current = selection.wrappedValue
+        let valid = groups.contains { group in group.options.contains { $0.name == current } }
         return Picker(row.label, selection: selection) {
+            if !valid { Text(current.isEmpty ? "Choose a model" : "Replace " + AIModelDisplay.name(current)).tag(current).disabled(true) }
             ForEach(groups) { modelGroup in
                 modelOptionsSection(modelGroup.group.title, options: modelGroup.options)
             }
@@ -331,7 +333,7 @@ struct GeminiAPISettingsView: View {
         .contextMenu {
             ForEach(groups) { group in
                 Section(group.group.title) {
-                    choiceMenu(selection, options: group.options.map { ($0.name, modelDisplayName($0.name)) })
+                    choiceMenu(selection, options: group.options.map { ($0.name, AIModelDisplay.name($0.name)) })
                 }
             }
         }
@@ -340,10 +342,10 @@ struct GeminiAPISettingsView: View {
         .accessibilityHint("Choose from models available to your Gemini account.")
     }
 
-    private func modelOptionsSection(_ title: String, options: [GeminiModelOption], exactIDs: Bool = false) -> some View {
+    private func modelOptionsSection(_ title: String, options: [GeminiModelOption]) -> some View {
         Section {
             ForEach(options) { option in
-                Text(exactIDs ? option.name : modelDisplayName(option.name)).tag(option.name)
+                Text(AIModelDisplay.name(option.name)).tag(option.name)
             }
         } header: { Text(title).accessibilityAddTraits(.isHeader).accessibilityHeading(.h2) }
     }
@@ -358,7 +360,7 @@ struct GeminiAPISettingsView: View {
             return GeminiModelMenuGroup(
                 group: group,
                 options: options.sorted {
-                    modelDisplayName($0.name).localizedStandardCompare(modelDisplayName($1.name)) == .orderedAscending
+                    AIModelDisplay.name($0.name).localizedStandardCompare(AIModelDisplay.name($1.name)) == .orderedAscending
                 }
             )
         }
@@ -374,77 +376,5 @@ struct GeminiAPISettingsView: View {
         if normalized.contains("omni") { return .omni }
         if normalized.contains("flash") { return .flash }
         return .other
-    }
-
-    private func modelDisplayName(_ name: String) -> String {
-        var tokens = name
-            .replacingOccurrences(of: "models/", with: "")
-            .split(separator: "-")
-            .map(String.init)
-
-        if tokens.first?.lowercased() == "gemini" {
-            tokens.removeFirst()
-        }
-
-        var qualifiers: [String] = []
-        if removeToken("latest", from: &tokens) { qualifiers.append("Latest") }
-        if removeToken("preview", from: &tokens) { qualifiers.append("Preview") }
-        if removeToken("experimental", from: &tokens) || removeToken("exp", from: &tokens) {
-            qualifiers.append("Experimental")
-        }
-        if removeSequence(["custom", "tools"], from: &tokens) {
-            qualifiers.append("Custom Tools")
-        }
-
-        var components: [String] = []
-        var index = 0
-        while index < tokens.count {
-            let token = tokens[index].lowercased()
-            if token == "flash", index + 1 < tokens.count, tokens[index + 1].lowercased() == "lite" {
-                components.append("Flash-Lite")
-                index += 2
-                continue
-            }
-            components.append(formattedModelToken(tokens[index]))
-            index += 1
-        }
-
-        let modelName = (["Gemini"] + components).joined(separator: " ")
-        guard !qualifiers.isEmpty else { return modelName }
-        return "\(modelName) — \(qualifiers.joined(separator: ", "))"
-    }
-
-    private func formattedModelToken(_ token: String) -> String {
-        switch token.lowercased() {
-        case "tts": "TTS"
-        case "pro": "Pro"
-        case "flash": "Flash"
-        case "lite": "Lite"
-        case "omni": "Omni"
-        case "transcribe": "Transcribe"
-        case "image": "Image"
-        case "live": "Live"
-        default: token.first?.isNumber == true ? token : token.capitalized
-        }
-    }
-
-    private func removeToken(_ token: String, from tokens: inout [String]) -> Bool {
-        guard let index = tokens.firstIndex(where: { $0.caseInsensitiveCompare(token) == .orderedSame }) else {
-            return false
-        }
-        tokens.remove(at: index)
-        return true
-    }
-
-    private func removeSequence(_ sequence: [String], from tokens: inout [String]) -> Bool {
-        guard sequence.count <= tokens.count else { return false }
-        for start in 0...(tokens.count - sequence.count) {
-            let candidate = tokens[start..<(start + sequence.count)].map { $0.lowercased() }
-            if candidate == sequence {
-                tokens.removeSubrange(start..<(start + sequence.count))
-                return true
-            }
-        }
-        return false
     }
 }
