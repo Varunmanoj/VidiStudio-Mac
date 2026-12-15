@@ -58,7 +58,8 @@ private struct NewProjectView: View {
     @State private var choosingVideo = false
     @FocusState private var videoChooserFocused: Bool
     @State private var smallerAICopy = false
-    @State private var creatingCopy = false
+    @State private var openAIImport: LocalVideoFilePolicy.ImportChoice?
+    @State private var processingLargeVideo = false
     @State private var youtubeURL = ""
     @State private var youtubePreview: YouTubeProjectPreview?
     @State private var youtubeFetchError: String?
@@ -281,12 +282,16 @@ private struct NewProjectView: View {
             }
 
             Section {
-                if creatingCopy {
-                    AICopyProgressView(studio: studio)
+                if processingLargeVideo {
+                    if smallerAICopy {
+                        AICopyProgressView(studio: studio)
+                    } else {
+                        ProgressView(studio.message).accessibilityLabel(studio.message)
+                    }
                 }
                 HStack {
                     Button("Cancel", role: .cancel) {
-                        if creatingCopy { studio.cancelCurrentOperation() } else { dismiss() }
+                        if processingLargeVideo { studio.cancelCurrentOperation() } else { dismiss() }
                     }
                         .keyboardShortcut(.cancelAction)
                     Spacer()
@@ -307,7 +312,7 @@ private struct NewProjectView: View {
             .formStyle(.grouped)
             .frame(minHeight: 0, maxHeight: .infinity)
         }
-        .interactiveDismissDisabled(creatingCopy)
+        .interactiveDismissDisabled(processingLargeVideo)
         .frame(width: 640)
         .frame(minHeight: 320, idealHeight: preferredHeight, maxHeight: preferredHeight, alignment: .topLeading)
         .onChange(of: youtubeURL) {
@@ -368,10 +373,11 @@ private struct NewProjectView: View {
                 switch choice {
                 case .smaller: continue
                 case .cancel: return
-                case .reduce, .local: break
+                case .reduce, .local, .openAI, .openAIOriginal: break
                 case .cloud: return
                 }
                 smallerAICopy = choice == .reduce
+                openAIImport = choice == .openAI || choice == .openAIOriginal ? choice : nil
                 videoURL = selected
                 NSAccessibility.post(element: sheet, notification: .announcementRequested, userInfo: [
                     .announcement: "Selected video: \(selected.lastPathComponent)",
@@ -401,15 +407,15 @@ private struct NewProjectView: View {
     private func createProject(combine: Bool) {
         guard canCreate else { return }
         let finished: (StudioProject?) -> Void = { project in
-            creatingCopy = false
+            processingLargeVideo = false
             if let project { completeCreation(project, combine: combine) }
         }
         if let createdProject { finished(createdProject); return }
-        creatingCopy = source != .youtube && smallerAICopy
+        processingLargeVideo = source != .youtube && (smallerAICopy || openAIImport != nil)
         switch source {
         case .videoFile:
             guard let videoURL else { return }
-            if !studio.importVideo(at: videoURL, smallerAICopy: smallerAICopy, projectLocation: projectLocation, completion: finished) { creatingCopy = false }
+            if !studio.importVideo(at: videoURL, openAIImport: openAIImport, importingAssets: assetMode == .existing && assets.hasAny, smallerAICopy: smallerAICopy, projectLocation: projectLocation, completion: finished) { processingLargeVideo = false }
         case .youtube:
             guard let youtubePreview else { return }
             studio.openYouTubeVideo(youtubePreview.video, reuseExisting: false, projectLocation: projectLocation, completion: finished)
@@ -490,9 +496,13 @@ private struct SharedVideoProcessingStatus: View {
     let studio: StudioModel?
 
     var body: some View {
-        if let studio, studio.busy, studio.isMakingAICopy {
+        if let studio, studio.busy, studio.isMakingAICopy || studio.importingOpenAIOriginal {
             VStack(spacing: 12) {
-                AICopyProgressView(studio: studio)
+                if studio.isMakingAICopy {
+                    AICopyProgressView(studio: studio)
+                } else {
+                    ProgressView(studio.message).accessibilityLabel(studio.message)
+                }
                 Button("Cancel Processing", systemImage: "stop.circle") { studio.cancelCurrentOperation() }
                     .keyboardShortcut(.cancelAction)
                     .contextMenu {

@@ -1789,6 +1789,7 @@ final class StudioModel {
     var settingsSection = "Appearance"
     var voiceSettingsSource = "local"
     var isMakingAICopy = false
+    private(set) var importingOpenAIOriginal = false
     var busy = false
     var processingSection: String?
     private var announcesGenerationStages = false
@@ -2620,31 +2621,65 @@ final class StudioModel {
     }
 
     @discardableResult
-    func importVideo(at url: URL, asCloud: Bool = false, smallerAICopy: Bool = false, cloudSizeApproved: Bool = false,
+    func importVideo(at url: URL, asCloud: Bool = false, openAIImport: LocalVideoFilePolicy.ImportChoice? = nil,
+                     importingAssets: Bool = false, smallerAICopy: Bool = false, cloudSizeApproved: Bool = false,
                      projectLocation: URL? = nil, completion: ((StudioProject?) -> Void)? = nil) -> Bool {
         guard !busy else { return false }
         var candidate = url
         let cloudApproved = asCloud && cloudSizeApproved && (try? LocalVideoFilePolicy.size(at: candidate)).map { $0 <= LocalVideoFilePolicy.maximumCloudSizeBytes } == true
-        var choice: LocalVideoFilePolicy.ImportChoice = smallerAICopy ? .reduce : cloudApproved ? .cloud : videoImportChoice(candidate, asCloud: asCloud)
+        var choice: LocalVideoFilePolicy.ImportChoice = smallerAICopy ? .reduce : cloudApproved ? .cloud : openAIImport ?? videoImportChoice(candidate, asCloud: asCloud)
         while choice == .smaller {
             guard let next = pickLocalVideo() else { return false }
             candidate = next
             choice = videoImportChoice(candidate, asCloud: asCloud)
         }
         guard choice != .cancel else { return false }
+        let original = choice == .openAI || choice == .openAIOriginal
+        let switchProvider = choice == .openAI
+        if original && (asCloud || !canAnalyzeOpenAIOriginal || (!switchProvider && !usesOpenAIForLocalAnalysis)) {
+            error = "Check the OpenAI connection and local video models in Settings > AI."
+            return false
+        }
         let upload = choice == .cloud || (asCloud && choice == .reduce)
         guard !upload || canUploadCloudVideo else {
             errorTitle = "Cloud Storage Unavailable"
             error = "Sign in to Google and choose your Cloud project and bucket in Settings > AI."
             return false
         }
+        importingOpenAIOriginal = original
         execute(
             upload ? "cloud-create" : "import-video",
-            extra: ["--video", candidate.path, "--library", projectLocation?.path ?? settings.libraryPath] + (choice == .reduce ? ["--smaller-ai-copy"] : []),
-            project: nil,
-            completion: completion
-        )
+            extra: ["--video", candidate.path, "--library", projectLocation?.path ?? settings.libraryPath] + (choice == .reduce ? ["--smaller-ai-copy"] : original ? ["--openai-original"] : []),
+            project: nil
+        ) { [self] created in
+            importingOpenAIOriginal = false
+            guard switchProvider, let created else { completion?(created); return }
+            guard canAnalyzeOpenAIOriginal else {
+                error = "Project created. Check the OpenAI connection and models in Settings > AI."
+                completion?(created)
+                return
+            }
+            // Commit only after a successful import, including any duplicate-file confirmation.
+            var updated = settings
+            updated.localAIProvider = "openai"
+            for task in OnlineRequirements.tasks("analyze") { updated.localProviderOverrides.removeValue(forKey: task) }
+            settings = updated
+            guard !importingAssets,
+                  let saved = try? JSONDecoder().decode(StudioSettings.self, from: Data(contentsOf: StudioSettings.url)),
+                  saved.localAIProvider == "openai",
+                  OnlineRequirements.tasks("analyze").allSatisfy({ saved.provider($0, project: created) == "openai" })
+            else { completion?(created); return }
+            importingOpenAIOriginal = true
+            execute("analyze", project: created) { [self] result in
+                importingOpenAIOriginal = false
+                completion?(result ?? created)
+            }
+        }
         return true
+    }
+
+    private var usesOpenAIForLocalAnalysis: Bool {
+        OnlineRequirements.tasks("analyze").allSatisfy { settings.localProvider($0) == "openai" }
     }
 
     func videoImportChoice(_ url: URL, asCloud: Bool) -> LocalVideoFilePolicy.ImportChoice {
@@ -2659,6 +2694,7 @@ final class StudioModel {
             return .cancel
         }
         if size <= LocalVideoFilePolicy.maximumSizeBytes { return .local }
+        if !asCloud && usesOpenAIForLocalAnalysis && canAnalyzeOpenAIOriginal { return .openAIOriginal }
 
         let alert = NSAlert()
         alert.alertStyle = .warning
@@ -2666,10 +2702,26 @@ final class StudioModel {
         alert.informativeText = LocalVideoFilePolicy.analysisSizeWarning(size)
         alert.addButton(withTitle: "Choose a Smaller Video")
         alert.addButton(withTitle: "Create Smaller AI Copy")
+        if !asCloud {
+            let available = canAnalyzeOpenAIOriginal
+            alert.informativeText += available
+                ? "\n\nOpenAI becomes the local default for transcription, summaries and descriptions. Analysis starts after creation unless you import existing work."
+                : "\n\nOpenAI requires a verified key, compatible models and an internet connection."
+            let button = alert.addButton(withTitle: "Use OpenAI and Analyze")
+            button.isEnabled = available
+            let menu = NSMenu()
+            menu.autoenablesItems = false
+            let item = menu.addItem(withTitle: button.title, action: #selector(NSButton.performClick(_:)), keyEquivalent: "")
+            item.target = button
+            item.image = NSImage(systemSymbolName: "sparkles", accessibilityDescription: nil)
+            item.isEnabled = available
+            button.menu = menu
+        }
         alert.addButton(withTitle: "Cancel").keyEquivalent = "\u{1b}"
         switch alert.runModal() {
         case .alertFirstButtonReturn: return .smaller
         case .alertSecondButtonReturn: return .reduce
+        case .alertThirdButtonReturn where !asCloud && canAnalyzeOpenAIOriginal: return .openAI
         default: return .cancel
         }
     }

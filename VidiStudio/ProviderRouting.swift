@@ -93,15 +93,23 @@ extension StudioModel {
     }
     var projectSpeech: StudioSettings { settings.narration(forYouTube: selected?.isYouTubeURLProject == true) }
 
+    var canAnalyzeOpenAIOriginal: Bool {
+        OnlineRequirements.tasks("analyze", extra: []).allSatisfy(openAIAvailable)
+    }
+
+    private func openAIAvailable(_ task: String) -> Bool {
+        guard openAIReady, ConnectivityService.shared.available(.openai) else { return false }
+        return (task == "transcript" ? ["transcript", "local_video"] : [task]).allSatisfy { step in
+            settings.openAIChoices(step).contains(settings.openAIModels[step] ?? "")
+        }
+    }
+
     func readyForAI(_ command: String, project: StudioProject?, extra: [String] = []) -> Bool {
         if project?.requiresLocalYouTubePlayback == true && OnlineRequirements.privateYouTubeAnalysisCommands.contains(command) { return false }
         let tasks = OnlineRequirements.tasks(command, extra: extra)
         for task in tasks {
             if settings.provider(task, project: project) == "openai" {
-                guard openAIReady, ConnectivityService.shared.available(.openai) else { return false }
-                for step in task == "transcript" ? ["transcript", "local_video"] : [task] {
-                    guard settings.openAIChoices(step).contains(settings.openAIModels[step] ?? "") else { return false }
-                }
+                guard openAIAvailable(task) else { return false }
             } else if !geminiReady { return false }
         }
         return !tasks.isEmpty || geminiReady
