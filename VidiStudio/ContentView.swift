@@ -373,11 +373,11 @@ private struct NewProjectView: View {
                 switch choice {
                 case .smaller: continue
                 case .cancel: return
-                case .reduce, .local, .openAI, .openAIOriginal: break
+                case .reduce, .local, .openAI: break
                 case .cloud: return
                 }
                 smallerAICopy = choice == .reduce
-                openAIImport = choice == .openAI || choice == .openAIOriginal ? choice : nil
+                openAIImport = choice == .openAI ? choice : nil
                 videoURL = selected
                 NSAccessibility.post(element: sheet, notification: .announcementRequested, userInfo: [
                     .announcement: "Selected video: \(selected.lastPathComponent)",
@@ -415,7 +415,7 @@ private struct NewProjectView: View {
         switch source {
         case .videoFile:
             guard let videoURL else { return }
-            if !studio.importVideo(at: videoURL, openAIImport: openAIImport, importingAssets: assetMode == .existing && assets.hasAny, smallerAICopy: smallerAICopy, projectLocation: projectLocation, completion: finished) { processingLargeVideo = false }
+            if !studio.importVideo(at: videoURL, openAIImport: openAIImport, smallerAICopy: smallerAICopy, projectLocation: projectLocation, completion: finished) { processingLargeVideo = false }
         case .youtube:
             guard let youtubePreview else { return }
             studio.openYouTubeVideo(youtubePreview.video, reuseExisting: false, projectLocation: projectLocation, completion: finished)

@@ -6,7 +6,7 @@ enum LocalVideoFilePolicy {
     static let maximumCloudSizeBytes: Int64 = 2 * 1_024 * 1_024 * 1_024 - 500 * 1_024
 
     enum ImportChoice {
-        case local, cloud, reduce, smaller, openAI, openAIOriginal, cancel
+        case local, cloud, reduce, smaller, openAI, cancel
     }
 
     static func size(at url: URL) throws -> Int64 {

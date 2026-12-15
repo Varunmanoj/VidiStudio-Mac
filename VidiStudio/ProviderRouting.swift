@@ -65,6 +65,10 @@ extension StudioSettings {
         guard let project, ["upload", "local", "file"].contains(project.sourceType ?? "upload"),
               project.cloudVideo == nil, (project.youtubeURL ?? "").isEmpty,
               (project.youtubeVideoID ?? "").isEmpty else { return "gemini-developer" }
+        if OnlineRequirements.tasks("analyze").contains(task),
+           let selected = project.videoAnalysisProvider, ["openai", "gemini-developer"].contains(selected) {
+            return selected
+        }
         return localProvider(task)
     }
 
@@ -93,11 +97,7 @@ extension StudioModel {
     }
     var projectSpeech: StudioSettings { settings.narration(forYouTube: selected?.isYouTubeURLProject == true) }
 
-    var canAnalyzeOpenAIOriginal: Bool {
-        OnlineRequirements.tasks("analyze", extra: []).allSatisfy(openAIAvailable)
-    }
-
-    private func openAIAvailable(_ task: String) -> Bool {
+    func openAIAvailable(_ task: String) -> Bool {
         guard openAIReady, ConnectivityService.shared.available(.openai) else { return false }
         return (task == "transcript" ? ["transcript", "local_video"] : [task]).allSatisfy { step in
             settings.openAIChoices(step).contains(settings.openAIModels[step] ?? "")
