@@ -72,6 +72,14 @@ extension StudioSettings {
         return localProvider(task)
     }
 
+    func analysisLabel(_ task: String, project: StudioProject) -> String {
+        let title = providerTitle(task, project: project)
+        guard !project.isYouTubeURLProject, project.cloudVideo == nil,
+              !["openai", "gemini-developer"].contains(project.videoAnalysisProvider ?? "") else { return title }
+        if localProvider(task) != localAIProvider { return title + " (task override)" }
+        return ProviderDisplay.inherited(localAIProvider)
+    }
+
     func providerTitle(_ task: String, project: StudioProject) -> String {
         provider(task, project: project) == "openai" ? "OpenAI" : "Gemini"
     }
@@ -107,6 +115,7 @@ extension StudioModel {
     func readyForAI(_ command: String, project: StudioProject?, extra: [String] = []) -> Bool {
         if project?.requiresLocalYouTubePlayback == true && OnlineRequirements.privateYouTubeAnalysisCommands.contains(command) { return false }
         let tasks = OnlineRequirements.tasks(command, extra: extra)
+        if project?.isYouTubeURLProject == true && !tasks.isEmpty { return verifiedGeminiKey && geminiReady }
         for task in tasks {
             if settings.provider(task, project: project) == "openai" {
                 guard openAIAvailable(task) else { return false }

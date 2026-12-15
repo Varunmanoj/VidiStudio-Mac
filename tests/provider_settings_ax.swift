@@ -138,7 +138,8 @@ if args.contains("--tabs") {
                 fail("Wrong scope for \(key) in \(section)")
             }
         }
-        guard !fields.contains(where: { $0.hasPrefix("Next run") || $0.contains("gpt-") || $0.contains("gemini-") }),
+        guard fields.contains(where: { $0.hasPrefix("Analysis provider:") && ($0.contains("OpenAI") || $0.contains("Gemini")) }),
+              !fields.contains(where: { $0.hasPrefix("Next run") || $0.contains("gpt-") || $0.contains("gemini-") }),
               fields.contains(where: { $0.contains("GPT") }),
               !descriptions || fields.contains(where: { $0.contains("GPT Realtime") }),
               section == "Summary" || fields.contains(where: { $0.contains("OpenAI · ") && $0.contains(" segment") }) else {
@@ -455,9 +456,10 @@ func verifyProviderMatrix() throws {
                     try checkMenu("local-ai-provider", expected: ["Gemini", "OpenAI"], enabled: allowed)
                     let selected = text(try field("local-ai-provider"), "AXValue")
                     guard let inherited = allowed[selected] else { throw TestFailure("Missing default provider") }
-                    allowed["Use default"] = inherited
+                    let defaultTitle = "Use default (\(selected))"
+                    allowed[defaultTitle] = inherited
                     for task in ["transcript", "summary", "audio_descriptions", "screen_text", "text_rewrite"] {
-                        try checkMenu("local-provider-" + task, expected: ["Use default", "Gemini", "OpenAI"],
+                        try checkMenu("local-provider-" + task, expected: [defaultTitle, "Gemini", "OpenAI"],
                                       enabled: allowed)
                     }
                 }

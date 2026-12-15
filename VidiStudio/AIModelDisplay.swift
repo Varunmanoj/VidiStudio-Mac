@@ -69,3 +69,28 @@ struct SegmentProcessingTotals {
         }.joined(separator: "\n")
     }
 }
+
+/// Display only. Keep provider identifiers and accessibility labels free of icon characters.
+enum ProviderDisplay {
+    static func inherited(_ id: String) -> String {
+        id == "openai" ? "Use default (OpenAI)" : "Use default (Gemini)"
+    }
+
+    static func symbol(_ id: String, fallback: String) -> String {
+        switch id {
+        case "gemini", "gemini-developer": "sparkle"
+        case "openai": "circle.circle"
+        default: fallback
+        }
+    }
+
+    static func marked(_ label: String) -> String {
+        label.components(separatedBy: "\n").map { line in
+            var text = line
+            for (name, icon) in [("Gemini", "✦"), ("OpenAI", "◎")] {
+                if let match = text.range(of: name) { text.insert(contentsOf: icon + " ", at: match.lowerBound) }
+            }
+            return text
+        }.joined(separator: "\n")
+    }
+}

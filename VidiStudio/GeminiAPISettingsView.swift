@@ -202,7 +202,7 @@ struct GeminiAPISettingsView: View {
             if hasApiKey, let failure = studio.apiKeyCheckFailureMessage {
                 Text(failure).font(.caption).foregroundStyle(.secondary)
             }
-        } header: { Text("Connect to Gemini").accessibilityAddTraits(.isHeader).accessibilityHeading(.h2) }
+        } header: { Label("Connect to Gemini", systemImage: "sparkle").accessibilityAddTraits(.isHeader).accessibilityHeading(.h2) }
         .onChange(of: studio.apiKeyVerificationMessage) { _, result in
             if let result {
                 NSAccessibility.post(element: NSApp as Any, notification: .announcementRequested,
@@ -283,7 +283,7 @@ struct GeminiAPISettingsView: View {
                     modelPicker(row)
                 }
             } header: {
-                Text("Gemini · " + group.title).accessibilityAddTraits(.isHeader).accessibilityHeading(.h2)
+                Label("Gemini · " + group.title, systemImage: "sparkle").accessibilityAddTraits(.isHeader).accessibilityHeading(.h2)
             }
         }
         Section {

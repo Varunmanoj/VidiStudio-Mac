@@ -87,7 +87,7 @@ struct ADOverviewView: View {
                 }
                 overviewGroup("Saved processing by task") {
                     ForEach(sourceProject.overviewProcessing, id: \.label) { row in
-                        InspectorInformationRow(label: row.label, value: row.value)
+                        ProviderInformationRow(label: row.label, value: row.value)
                     }
                 }
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 320), spacing: 16, alignment: .topLeading)], spacing: 16) {

@@ -16,6 +16,18 @@ class ImportAssetsUI(unittest.TestCase):
         self.assertIn('case "import-assets": showingImportAssets = true', UI)
         self.assertIn('ImportExistingAssetsView(studio: studio, project: project)', UI)
 
+    def test_youtube_manual_imports_are_independent_of_ai_readiness(self):
+        routing = (ROOT / 'VidiStudio' / 'ProviderRouting.swift').read_text(encoding='utf-8')
+        self.assertIn('project?.isYouTubeURLProject == true && !tasks.isEmpty { return verifiedGeminiKey && geminiReady }', routing)
+        self.assertIn('shortcutActions.aiCommands = Set(OnlineRequirements.geminiCommands.filter { studio.readyForAI($0, project: project) })', UI)
+        self.assertIn('case "analyze", "transcribe", "generate-summary": return aiReady(action)', MENU)
+        self.assertIn('case "generate-ad-cues": return aiReady(action)', MENU)
+        self.assertIn('guard aiReady(activeSection == "transcript" ? "reanalyze-transcript-segment" : "reanalyze-segment")', MENU)
+        self.assertIn('.disabled(!studio.readyForAI("align-imported-text", project: project) || studio.busy)', IMPORT)
+        for command in ('import-assets', 'import-transcript', 'import-summary', 'import-descriptions', 'import-ad-audio'):
+            self.assertRegex(MENU, rf'(?m)^ +case [^:]*"{command}"[^:]*: return true$')
+            self.assertIn(f'.disabled(editor?.canRun("{command}") != true)', MENU)
+
     def test_import_flow_and_combine_use_engine_commands(self):
         for command in ('import-transcript', 'import-ad-transcript', 'import-summary', 'import-ad-audio', 'combine-imported-audio'):
             self.assertIn(command, MODEL)

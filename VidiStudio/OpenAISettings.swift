@@ -52,7 +52,8 @@ extension StudioSettings {
     }
 
     func localProvider(_ task: String) -> String {
-        localProviderOverrides[task] ?? localAIProvider
+        guard let value = localProviderOverrides[task], value != "default" else { return localAIProvider }
+        return value
     }
 }
 
@@ -138,6 +139,13 @@ struct ProviderChoice: View {
     var enabled = true
     var canSelect: (String) -> Bool = { _ in true }
 
+    private func symbol(_ choice: (String, String)) -> String {
+        if choice.0 == "default" {
+            return choice.1 == ProviderDisplay.inherited("openai") ? "circle.circle" : "sparkle"
+        }
+        return ProviderDisplay.symbol(choice.0, fallback: icon)
+    }
+
     private var selection: Binding<String> {
         Binding(get: { value }, set: { next in
             guard enabled, canSelect(next), options.contains(where: { $0.0 == next }) else { return }
@@ -151,7 +159,7 @@ struct ProviderChoice: View {
                 Text(options.isEmpty ? "Unavailable" : "Replace " + AIModelDisplay.name(value)).tag(value).selectionDisabled(true)
             }
             ForEach(options, id: \.0) { option in
-                Label(option.1, systemImage: icon).tag(option.0)
+                Label(option.1, systemImage: symbol(option)).tag(option.0)
                     .selectionDisabled(!canSelect(option.0))
             }
         }
@@ -159,7 +167,7 @@ struct ProviderChoice: View {
         .accessibilityIdentifier(id)
         .contextMenu {
             ForEach(options, id: \.0) { item in
-                Toggle(item.1, systemImage: icon, isOn: Binding(get: { value == item.0 }, set: { checked in
+                Toggle(item.1, systemImage: symbol(item), isOn: Binding(get: { value == item.0 }, set: { checked in
                     if checked { selection.wrappedValue = item.0 }
                 })).disabled(!enabled || !canSelect(item.0))
                 .accessibilityIdentifier(id + "-" + item.0)
@@ -243,7 +251,7 @@ struct OpenAISettingsSections: View {
             if checkFailed || (studio.openAIReady && studio.settings.openAIModelIDs.isEmpty) {
                 Text(status).font(.caption).foregroundStyle(.secondary)
             }
-        } header: { Text("Connect to OpenAI").accessibilityAddTraits(.isHeader).accessibilityHeading(.h2) }
+        } header: { Label("Connect to OpenAI", systemImage: "circle.circle").accessibilityAddTraits(.isHeader).accessibilityHeading(.h2) }
         .onAppear { input = studio.settings.openAIKey }
         .onChange(of: studio.openAIKeyMessage) { _, message in
             if !message.isEmpty {
@@ -256,7 +264,7 @@ struct OpenAISettingsSections: View {
                            options: providers, icon: "sparkles", canSelect: { studio.canSelectProvider($0) })
             ForEach(StudioSettings.analysisTasks, id: \.0) { task in
                 ProviderChoice(title: task.1, id: "local-provider-" + task.0, value: override(task.0),
-                               options: [("default", "Use default")] + providers, icon: "sparkles",
+                               options: [("default", ProviderDisplay.inherited(studio.settings.localAIProvider))] + providers, icon: "sparkles",
                                canSelect: { studio.canSelectProvider($0, task: task.0) })
             }
         } header: { Text("Local video providers").accessibilityAddTraits(.isHeader).accessibilityHeading(.h2) }
@@ -309,7 +317,7 @@ struct OpenAISettingsSections: View {
             ProviderChoice(title: "Reasoning", id: "openai-reasoning", value: custom($studio.settings.openAIReasoning), options: levels, enabled: ready)
             ProviderChoice(title: "Output detail", id: "openai-detail", value: custom($studio.settings.openAIDetail),
                            options: levels, icon: "text.alignleft", enabled: ready)
-        } header: { Text("OpenAI · Local video").accessibilityAddTraits(.isHeader).accessibilityHeading(.h2) }
+        } header: { Label("OpenAI · Local video", systemImage: "circle.circle").accessibilityAddTraits(.isHeader).accessibilityHeading(.h2) }
     }
 }
 
@@ -356,7 +364,7 @@ struct OpenAIVoiceSettings: View {
                 if preview.loading { ProgressView().controlSize(.small).accessibilityLabel("Generating voice sample") }
             }
             if let error = preview.error { Text(error).foregroundStyle(.red) }
-        } header: { Text("OpenAI Voices").accessibilityAddTraits(.isHeader).accessibilityHeading(.h2) }
+        } header: { Label("OpenAI Voices", systemImage: "circle.circle").accessibilityAddTraits(.isHeader).accessibilityHeading(.h2) }
         .onChange(of: studio.voiceSettings.openAIVoice) { _, _ in preview.stop() }
         .onChange(of: studio.voiceSettings.openAISpeechModel) { _, _ in preview.stop() }
         .onChange(of: studio.voiceSettingsSource) { _, _ in preview.stop() }

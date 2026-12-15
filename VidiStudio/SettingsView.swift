@@ -264,9 +264,9 @@ struct SettingsView: View {
                     Picker("Speech engine", selection: speechEngine) {
                         Label("Apple Voices", systemImage: "speaker.wave.2").tag("system")
                         Label("Piper Voices", systemImage: "waveform.circle").tag("piper")
-                        Label("Gemini Voices", systemImage: "sparkles").tag("gemini")
+                        Label("Gemini Voices", systemImage: "sparkle").tag("gemini")
                             .selectionDisabled(!studio.canSelectProvider("gemini", task: "tts_audio"))
-                        Label("OpenAI Voices", systemImage: "waveform").tag("openai")
+                        Label("OpenAI Voices", systemImage: "circle.circle").tag("openai")
                             .selectionDisabled(!studio.canSelectProvider("openai", task: "tts_audio"))
                         Label("Sarvam Voices", systemImage: "waveform").tag("sarvam")
                         Label("ElevenLabs Voices", systemImage:"waveform").tag("elevenlabs")
@@ -274,8 +274,8 @@ struct SettingsView: View {
                     .accessibilityIdentifier("narration-engine")
                     .contextMenu {
                         ForEach([("system", "Apple Voices", "speaker.wave.2"),
-                                 ("piper", "Piper Voices", "waveform.circle"), ("gemini", "Gemini Voices", "sparkles"),
-                                 ("openai", "OpenAI Voices", "waveform"), ("sarvam", "Sarvam Voices", "waveform"), ("elevenlabs", "ElevenLabs Voices", "waveform")], id: \.0) { option in
+                                 ("piper", "Piper Voices", "waveform.circle"), ("gemini", "Gemini Voices", "sparkle"),
+                                 ("openai", "OpenAI Voices", "circle.circle"), ("sarvam", "Sarvam Voices", "waveform"), ("elevenlabs", "ElevenLabs Voices", "waveform")], id: \.0) { option in
                             Toggle(option.1, systemImage: option.2, isOn: Binding(get: { studio.voiceSettings.ttsMode == option.0 },
                                 set: { if $0 { speechEngine.wrappedValue = option.0 } }))
                             .disabled(!studio.canSelectProvider(option.0, task: "tts_audio"))

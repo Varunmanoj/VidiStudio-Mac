@@ -170,7 +170,7 @@ enum SavedAIProvider: String, CaseIterable {
         case "all": "line.3.horizontal.decrease.circle"
         case "none": "minus.circle"
         case "unknown": "questionmark.circle"
-        default: "sparkles"
+        default: ProviderDisplay.symbol(option, fallback: "sparkles")
         }
     }
 }
@@ -368,7 +368,7 @@ struct InspectorAIProcessing: View {
             if studio.busy, let processing = studio.activeAIProcessing, processing.projectID == project.id,
                let provider = SavedAIProvider(rawValue: processing.provider),
                (studio.processingSection.map { kinds.contains($0) } ?? (!studio.isSynthesizingNarration || kinds.contains("descriptions"))) {
-                InspectorInformationRow(label: "Processing with",
+                ProviderInformationRow(label: "Processing with",
                     value: AIModelDisplay.active(provider.title, model: processing.model))
             }
             ForEach(kinds, id: \.self) { kind in
@@ -378,9 +378,11 @@ struct InspectorAIProcessing: View {
                 if kinds.count > 1 {
                     Text(title).font(.caption.bold()).accessibilityAddTraits(.isHeader).accessibilityHeading(.h3)
                 }
+                let task = kind == "descriptions" ? "audio_descriptions" : kind
+                ProviderInformationRow(label: "Analysis provider", value: studio.settings.analysisLabel(task, project: project))
                 providerRow(title, result: result, task: "text")
                 if let result, result.processingSteps != nil, let timing = result.providerSummary("timing", project: project) {
-                    InspectorInformationRow(label: result.timingLabel, value: timing)
+                    ProviderInformationRow(label: result.timingLabel, value: timing)
                 }
                 if kind == "descriptions", let result, result.showsNarrationProvider {
                     providerRow("Narration", result: result, task: "narration")
@@ -404,9 +406,9 @@ struct InspectorAIProcessing: View {
         let legacy = result?.previousAIProcessing?[task] ?? (result?.processingSteps == nil ? processing : nil)
         let value = result == nil ? "No saved result" : counts ?? processing?.title ?? SavedAIProvider.unknown.title
         VStack(alignment: .leading, spacing: 4) {
-            InspectorInformationRow(label: "Created with · " + title, value: value)
+            ProviderInformationRow(label: "Created with · " + title, value: value)
             if let legacy, counts != nil {
-                InspectorInformationRow(label: "Version label · " + title, value: legacy.title)
+                ProviderInformationRow(label: "Version label · " + title, value: legacy.title)
             }
             if let result, processing?.source != "recorded" {
                 Menu("Assign \(title) Provider", systemImage: "tag") {
@@ -428,7 +430,7 @@ struct InspectorAIProcessing: View {
     private func providerChoices(_ result: SavedLanguageResult, task: String) -> some View {
         ForEach(SavedAIProvider.allCases.filter { $0 != .vidi }, id: \.rawValue) { provider in
             let selected = provider.rawValue == (result.aiProcessing?[task]?.provider ?? "unknown")
-            Button(provider.title, systemImage: selected ? "checkmark" : "tag") {
+            Button(provider.title, systemImage: selected ? "checkmark" : ProviderDisplay.symbol(provider.rawValue, fallback: "tag")) {
                 guard !selected, studio.canSelectProvider(provider.rawValue), canAssign(result, task: task) else { return }
                 editorActions.languageAction?("assign-result-ai-provider", [
                     "--result-id", result.id, "--ai-task", task, "--ai-provider", provider.rawValue

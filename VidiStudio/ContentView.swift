@@ -3417,7 +3417,7 @@ struct ProjectEditor: View {
                                     }
                                     .foregroundStyle(row.color)
                                 }
-                                Text(row.providerLabel)
+                                Text(ProviderDisplay.marked(row.providerLabel)).accessibilityLabel(row.providerLabel)
                                     .font(.caption).foregroundStyle(.secondary)
                                     .fixedSize(horizontal: false, vertical: true)
                                 if !row.isDescription {

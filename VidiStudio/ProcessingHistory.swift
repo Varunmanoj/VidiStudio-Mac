@@ -258,7 +258,7 @@ struct InspectorProcessingHistory: View {
     var body: some View {
         ForEach(["transcript", "summary"], id: \.self) { kind in
             if result.kind != kind, let input = result.sourceProcessing?[kind] {
-                InspectorInformationRow(label: task + " source · " + SavedLanguageResult.kindTitle(kind), value: input.title)
+                ProviderInformationRow(label: task + " source · " + SavedLanguageResult.kindTitle(kind), value: input.title)
             }
         }
         if result.kind == "summary" {
@@ -274,26 +274,30 @@ struct InspectorProcessingHistory: View {
         if ids.isEmpty {
             let row = result.recordedRows.first { $0.id == selectedID }
             if let fact = row.flatMap({ result.earlierFact($0, channel: "text") }) ?? result.versionFact("text") {
-                InspectorInformationRow(label: "Earlier result · Text", value: fact.title)
+                ProviderInformationRow(label: "Earlier result · Text", value: fact.title)
             } else {
                 Text("Not recorded").foregroundStyle(.secondary)
             }
             if let row, let voice = result.earlierFact(row, channel: "narration") {
-                InspectorInformationRow(label: "Earlier result · Narration", value: voice.title)
+                ProviderInformationRow(label: "Earlier result · Narration", value: voice.title)
             }
         }
         ForEach(ids, id: \.self) { id in
             if let step = result.processingSteps?[id] {
-                InspectorInformationRow(label: step.action, value: step.detail(selectedID))
+                ProviderInformationRow(label: step.action, value: step.detail(selectedID))
                 if step.channel == "text" {
                     ForEach(["transcript", "summary"], id: \.self) { kind in
                         if let input = step.sourceProcessing?[kind], result.kind != kind,
                            step.sourceResultIDs?[kind] != result.sourceResultIDs?[kind] {
-                            InspectorInformationRow(label: task + " earlier source · " + SavedLanguageResult.kindTitle(kind), value: input.title)
+                            ProviderInformationRow(label: task + " earlier source · " + SavedLanguageResult.kindTitle(kind), value: input.title)
                         }
                     }
                 }
             }
         }
     }
+}
+
+func ProviderInformationRow(label: String, value: String) -> InspectorInformationRow {
+    InspectorInformationRow(label: label, value: ProviderDisplay.marked(value), spokenValue: value)
 }

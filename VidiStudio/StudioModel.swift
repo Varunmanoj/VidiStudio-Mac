@@ -2669,6 +2669,8 @@ final class StudioModel {
         item.target = button
         item.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)
         item.isEnabled = button.isEnabled
+        button.image = item.image
+        button.imagePosition = .imageLeading
         button.menu = menu
     }
 
@@ -2693,7 +2695,7 @@ final class StudioModel {
         attachVideoActionMenu(copy, symbol: "film")
         let useOpenAI = alert.addButton(withTitle: "Use OpenAI Instead")
         useOpenAI.isEnabled = available
-        attachVideoActionMenu(useOpenAI, symbol: "sparkles")
+        attachVideoActionMenu(useOpenAI, symbol: "circle.circle")
         alert.addButton(withTitle: "Cancel").keyEquivalent = "\u{1b}"
         regenerationPromptOpen = true
         defer { regenerationPromptOpen = false }
@@ -2731,7 +2733,7 @@ final class StudioModel {
                 : "\n\nVerify the OpenAI API key in Settings > AI."
             let button = alert.addButton(withTitle: "Use OpenAI")
             button.isEnabled = available
-            attachVideoActionMenu(button, symbol: "sparkles")
+            attachVideoActionMenu(button, symbol: "circle.circle")
         }
         alert.addButton(withTitle: "Cancel").keyEquivalent = "\u{1b}"
         switch alert.runModal() {

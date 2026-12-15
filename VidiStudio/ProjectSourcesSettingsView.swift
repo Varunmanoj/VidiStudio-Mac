@@ -33,7 +33,7 @@ struct ProjectSourcesSettingsView: View {
                 } header: { Text("Language and Saved Results").accessibilityAddTraits(.isHeader).accessibilityHeading(.h2) }
                 if project.isYouTubeURLProject {
                     Section {
-                        LabeledContent("Video analysis provider", value: "Gemini")
+                        LabeledContent("Video analysis provider") { Label("Gemini", systemImage: "sparkle") }
                             .accessibilityElement(children: .combine)
                             .accessibilityIdentifier("youtube-video-provider")
                     } header: { Text("AI Processing").accessibilityAddTraits(.isHeader).accessibilityHeading(.h2) }
@@ -44,9 +44,20 @@ struct ProjectSourcesSettingsView: View {
                                 guard languageAvailable, provider != (project.videoAnalysisProvider ?? "default") else { return }
                                 model.execute("set-video-provider", extra: ["--project-provider", provider], project: project)
                             }),
-                            options: [("default", "Use global settings"), ("gemini-developer", "Gemini"), ("openai", "OpenAI")],
+                            options: [("default", ProviderDisplay.inherited(appSettings.localAIProvider)), ("gemini-developer", "Gemini"), ("openai", "OpenAI")],
                             icon: "sparkles", enabled: languageAvailable,
                             canSelect: { $0 == "default" || model.canSelectProvider($0) })
+                        if project.videoAnalysisProvider == nil || project.videoAnalysisProvider == "default" {
+                            ForEach(StudioSettings.analysisTasks.prefix(3), id: \.0) { task in
+                                let selected = appSettings.localProvider(task.0)
+                                if selected != appSettings.localAIProvider {
+                                    LabeledContent(task.1) {
+                                        Label(appSettings.providerTitle(task.0, project: project),
+                                              systemImage: ProviderDisplay.symbol(selected, fallback: "cpu"))
+                                    }
+                                }
+                            }
+                        }
                     } header: { Text("AI Processing").accessibilityAddTraits(.isHeader).accessibilityHeading(.h2) }
                 }
                 Section {
