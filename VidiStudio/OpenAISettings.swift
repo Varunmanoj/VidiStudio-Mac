@@ -61,6 +61,26 @@ extension StudioModel {
         settings.openAIKeyValid && DeveloperKeyVerification.openAI.accepts(settings.openAIKey)
     }
 
+    // Choosing a saved provider does not need a network connection. Running a
+    // task also checks connectivity, model access and project prerequisites.
+    var verifiedGeminiKey: Bool {
+        DeveloperKeyVerification.shared.accepts(settings.apiKey)
+    }
+
+    func canSelectProvider(_ id: String, task: String? = nil) -> Bool {
+        switch id {
+        case "gemini", "gemini-developer": return verifiedGeminiKey
+        case "openai":
+            guard openAIReady else { return false }
+            guard let task else { return true }
+            let steps = task == "transcript" ? ["transcript", "local_video"] : [task]
+            return steps.allSatisfy { !settings.openAIChoices($0).isEmpty }
+        case "default":
+            return settings.localAIProvider != "default" && canSelectProvider(settings.localAIProvider, task: task)
+        default: return true // Local speech, independent voice services and non-AI labels.
+        }
+    }
+
     func replaceOpenAIKey(_ input: String) {
         let value = input.trimmingCharacters(in: .whitespacesAndNewlines)
         guard value != settings.openAIKey else { return }
@@ -116,14 +136,23 @@ struct ProviderChoice: View {
     let options: [(String, String)]
     var icon = "cpu"
     var enabled = true
+    var canSelect: (String) -> Bool = { _ in true }
+
+    private var selection: Binding<String> {
+        Binding(get: { value }, set: { next in
+            guard enabled, canSelect(next), options.contains(where: { $0.0 == next }) else { return }
+            value = next
+        })
+    }
 
     var body: some View {
-        Picker(title, selection: $value) {
+        Picker(title, selection: selection) {
             if !options.contains(where: { $0.0 == value }) {
-                Text(options.isEmpty ? "Unavailable" : "Replace " + value).tag(value).disabled(true)
+                Text(options.isEmpty ? "Unavailable" : "Replace " + AIModelDisplay.name(value)).tag(value).selectionDisabled(true)
             }
             ForEach(options, id: \.0) { option in
                 Label(option.1, systemImage: icon).tag(option.0)
+                    .selectionDisabled(!canSelect(option.0))
             }
         }
         .pickerStyle(.menu)
@@ -131,8 +160,8 @@ struct ProviderChoice: View {
         .contextMenu {
             ForEach(options, id: \.0) { item in
                 Toggle(item.1, systemImage: icon, isOn: Binding(get: { value == item.0 }, set: { checked in
-                    if checked && enabled { value = item.0 }
-                })).disabled(!enabled)
+                    if checked { selection.wrappedValue = item.0 }
+                })).disabled(!enabled || !canSelect(item.0))
                 .accessibilityIdentifier(id + "-" + item.0)
             }
         }
@@ -224,13 +253,14 @@ struct OpenAISettingsSections: View {
         }
         Section {
             ProviderChoice(title: "Default provider", id: "local-ai-provider", value: $studio.settings.localAIProvider,
-                           options: providers, icon: "sparkles")
+                           options: providers, icon: "sparkles", canSelect: { studio.canSelectProvider($0) })
             ForEach(StudioSettings.analysisTasks, id: \.0) { task in
                 ProviderChoice(title: task.1, id: "local-provider-" + task.0, value: override(task.0),
-                               options: [("default", "Use default")] + providers, icon: "sparkles")
+                               options: [("default", "Use default")] + providers, icon: "sparkles",
+                               canSelect: { studio.canSelectProvider($0, task: task.0) })
             }
         } header: { Text("Local video providers").accessibilityAddTraits(.isHeader).accessibilityHeading(.h2) }
-        if studio.openAIReady, let catalog = OpenAICatalog.bundled { modelSection(catalog) }
+        if let catalog = OpenAICatalog.bundled { modelSection(catalog) }
     }
 
     @ViewBuilder private var connectionButtons: some View {
@@ -260,6 +290,7 @@ struct OpenAISettingsSections: View {
     }
     private func modelSection(_ catalog: OpenAICatalog) -> some View {
         let levels = catalog.levels.map { ($0, $0.capitalized) }
+        let ready = studio.openAIReady
         let supported = profiles.filter { studio.settings.openAIModelIDs.contains(catalog.presets[$0.0]?.textModel ?? "") }
         let quality = Binding(get: { studio.settings.openAIProfile }, set: { name in
             if name == "custom" { studio.settings.openAIProfile = name }
@@ -268,14 +299,16 @@ struct OpenAISettingsSections: View {
         let choices = [("transcript", "Speech transcription"), ("local_video", "Transcript timing")] + StudioSettings.analysisTasks.dropFirst()
         return Section {
             ProviderChoice(title: "Quality", id: "openai-quality", value: quality,
-                           options: supported + [("custom", "Custom")], icon: "slider.horizontal.3")
+                           options: (ready ? supported : profiles) + [("custom", "Custom")], icon: "slider.horizontal.3",
+                           enabled: ready)
             ForEach(choices, id: \.0) { task in
                 ProviderChoice(title: task.1, id: "openai-model-" + task.0, value: openAIModel(task.0),
-                               options: studio.settings.openAIChoices(task.0).map { ($0, AIModelDisplay.name($0)) })
+                               options: (ready ? studio.settings.openAIChoices(task.0) : catalog.models[task.0] ?? [])
+                                .map { ($0, AIModelDisplay.name($0)) }, enabled: ready)
             }
-            ProviderChoice(title: "Reasoning", id: "openai-reasoning", value: custom($studio.settings.openAIReasoning), options: levels)
+            ProviderChoice(title: "Reasoning", id: "openai-reasoning", value: custom($studio.settings.openAIReasoning), options: levels, enabled: ready)
             ProviderChoice(title: "Output detail", id: "openai-detail", value: custom($studio.settings.openAIDetail),
-                           options: levels, icon: "text.alignleft")
+                           options: levels, icon: "text.alignleft", enabled: ready)
         } header: { Text("OpenAI · Local video").accessibilityAddTraits(.isHeader).accessibilityHeading(.h2) }
     }
 }
@@ -286,7 +319,7 @@ struct OpenAIVoiceSettings: View {
     @State private var sample = "Hello. This is a sample of audio description narration in VidiStudio."
     private var active: Bool { preview.loading || preview.playing }
     private var canPlay: Bool {
-        !studio.busy && !VoiceSampleSession.shared.busy && !sample.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        studio.canSelectProvider("openai", task: "tts_audio") && !studio.busy && !VoiceSampleSession.shared.busy && !sample.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             && sample.count <= 500 && (preview.hasCached(settings: studio.voiceSettings, text: sample)
                                      || studio.speechReady(studio.voiceSettings))
     }
@@ -303,9 +336,12 @@ struct OpenAIVoiceSettings: View {
             Text("OpenAI voices are AI-generated.").font(.callout)
             if !studio.openAIReady { Text("Verify your OpenAI API key in Settings > AI.").foregroundStyle(.secondary) }
             ProviderChoice(title: "Model", id: "openai-speech-model", value: $studio.voiceSettings.openAISpeechModel,
-                           options: studio.voiceSettings.openAIChoices("tts_audio").map { ($0, AIModelDisplay.name($0)) }, enabled: studio.openAIReady)
+                           options: (studio.openAIReady ? studio.voiceSettings.openAIChoices("tts_audio") :
+                                OpenAICatalog.bundled?.models["tts_audio"] ?? []).map { ($0, AIModelDisplay.name($0)) },
+                           enabled: studio.canSelectProvider("openai", task: "tts_audio"))
             ProviderChoice(title: "Voice", id: "openai-voice", value: $studio.voiceSettings.openAIVoice,
-                           options: (OpenAICatalog.bundled?.voices ?? []).map { ($0, $0.capitalized) }, icon: "waveform")
+                           options: (OpenAICatalog.bundled?.voices ?? []).map { ($0, $0.capitalized) }, icon: "waveform",
+                           enabled: studio.canSelectProvider("openai", task: "tts_audio"))
             TextField("Sample text", text: $sample, axis: .vertical).lineLimit(2...4)
             HStack {
                 Button(active ? "Stop Sample" : "Play Sample", systemImage: active ? "stop.circle" : "play.circle") {

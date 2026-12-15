@@ -305,7 +305,7 @@ private enum GeminiVoiceLibrary {
         if let file = cache[key] { guard VoiceSampleSession.shared.begin(sampleOwner) else { return }; playFile(file); return }
         let service: OnlineService = settings.ttsMode == "openai" ? .openai : .gemini
         guard ConnectivityService.shared.available(service) else { error = ConnectivityService.shared.reason(service); return }
-        guard service == .openai ? DeveloperKeyVerification.openAI.accepts(settings.openAIKey) : settings.hasApiKey else { error = "Connect an AI provider in Settings > AI to preview this voice."; return }
+        guard service == .openai ? DeveloperKeyVerification.openAI.accepts(settings.openAIKey) : DeveloperKeyVerification.shared.accepts(settings.apiKey) else { error = "Connect an AI provider in Settings > AI to preview this voice."; return }
         if settings.aiProvider == "vertex", settings.vertexAuth == "express" { error = "Use Google sign-in in Settings → AI for Gemini narration."; return }
         guard let engine = Bundle.main.resourceURL?.appendingPathComponent("Engine/vidistudio-engine") else {
             error = "A required part of VidiStudio is unavailable. Reinstall the application, then try again."
@@ -391,7 +391,7 @@ struct GeminiVoiceBrowser: View {
     @State private var sample = "Hello. This is a sample of audio description narration in VidiStudio."
     private var sampleCached: Bool { preview.hasCached(settings: studio.voiceSettings, text: sample) }
     private var canPlaySample: Bool {
-        !VoiceSampleSession.shared.busy && !sample.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        studio.verifiedGeminiKey && !VoiceSampleSession.shared.busy && !sample.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             && sample.count <= 500 && (sampleCached || studio.canUseGeminiNarration)
     }
     private func playSample() {
@@ -407,6 +407,7 @@ struct GeminiVoiceBrowser: View {
             }
             if studio.activeAIConnection != .express {
                 GeminiNarrationCatalog(studio: studio, sampleText: sample)
+                    .disabled(!studio.verifiedGeminiKey)
                     .id(studio.activeAIConnection)
             }
             TextField("Sample text", text: $sample, axis: .vertical).lineLimit(2...4)

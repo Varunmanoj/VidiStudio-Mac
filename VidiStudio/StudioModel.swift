@@ -3714,13 +3714,13 @@ final class StudioModel {
                         handleOpenAIKeyResult(event, key: openAIKey, revision: openAIRevision)
                     }
                     if isKeyCheck && (keyRevision != DeveloperKeyVerification.shared.revision || checkedKey != settings.apiKey.trimmingCharacters(in: .whitespacesAndNewlines)) { continue }
-                    if event["keyStatus"] as? String == "missing" {
+                    if isKeyCheck, event["keyStatus"] as? String == "missing" {
                         keyCheckGotVerdict = true
                         apiKeyVerified = nil
                         apiKeyVerificationMessage = nil
                         continue
                     }
-                    if event["keyValid"] as? Bool == false {
+                    if isKeyCheck, event["keyValid"] as? Bool == false {
                         keyCheckGotVerdict = true
                         aiServiceIssue = nil
                         apiKeyVerified = false
@@ -3869,7 +3869,8 @@ final class StudioModel {
                             reportIssue(issue, technicalDetails: detail, context: "Run \(command)")
                         }
                         if command == "doctor" { engineCheckStatus = .failed(issue.message) }
-                        if (detail.localizedCaseInsensitiveContains("api key not valid") || detail.localizedCaseInsensitiveContains("api_key_invalid") || detail.localizedCaseInsensitiveContains("invalid api key"))
+                        if usesAIConnection, event["provider"] as? String != "openai",
+                           (detail.localizedCaseInsensitiveContains("api key not valid") || detail.localizedCaseInsensitiveContains("api_key_invalid") || detail.localizedCaseInsensitiveContains("invalid api key"))
                             && requestAIConnection == .developer && apiKey == settings.apiKey.trimmingCharacters(in: .whitespacesAndNewlines) {
                             if keyRevision == DeveloperKeyVerification.shared.revision { DeveloperKeyVerification.shared.invalidate() }
                             apiKeyVerified = false
@@ -3892,7 +3893,7 @@ final class StudioModel {
                        let aiIssue = AIServiceIssue.detect(detail, connection: requestAIConnection) {
                         aiServiceIssue = aiIssue
                     }
-                    if (detail.localizedCaseInsensitiveContains("api key not valid") || detail.localizedCaseInsensitiveContains("api_key_invalid") || detail.localizedCaseInsensitiveContains("invalid api key"))
+                    if usesAIConnection, (detail.localizedCaseInsensitiveContains("api key not valid") || detail.localizedCaseInsensitiveContains("api_key_invalid") || detail.localizedCaseInsensitiveContains("invalid api key"))
                         && requestAIConnection == .developer && apiKey == settings.apiKey.trimmingCharacters(in: .whitespacesAndNewlines) {
                         if keyRevision == DeveloperKeyVerification.shared.revision { DeveloperKeyVerification.shared.invalidate() }
                         apiKeyVerified = false

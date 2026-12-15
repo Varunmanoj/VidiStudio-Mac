@@ -257,20 +257,28 @@ struct SettingsView: View {
                 Section {
                     ProviderChoice(title: "Video source", id: "narration-source", value: $studio.voiceSettingsSource,
                                    options: [("local", "Local video"), ("youtube", "YouTube video")], icon: "film")
-                    Picker("Speech engine", selection: $studio.voiceSettings.ttsMode) {
+                    let speechEngine = Binding<String>(get: { studio.voiceSettings.ttsMode }, set: { engine in
+                        guard studio.canSelectProvider(engine, task: "tts_audio") else { return }
+                        studio.voiceSettings.ttsMode = engine
+                    })
+                    Picker("Speech engine", selection: speechEngine) {
                         Label("Apple Voices", systemImage: "speaker.wave.2").tag("system")
                         Label("Piper Voices", systemImage: "waveform.circle").tag("piper")
                         Label("Gemini Voices", systemImage: "sparkles").tag("gemini")
+                            .selectionDisabled(!studio.canSelectProvider("gemini", task: "tts_audio"))
                         Label("OpenAI Voices", systemImage: "waveform").tag("openai")
+                            .selectionDisabled(!studio.canSelectProvider("openai", task: "tts_audio"))
                         Label("Sarvam Voices", systemImage: "waveform").tag("sarvam")
                         Label("ElevenLabs Voices", systemImage:"waveform").tag("elevenlabs")
                     }
+                    .accessibilityIdentifier("narration-engine")
                     .contextMenu {
                         ForEach([("system", "Apple Voices", "speaker.wave.2"),
                                  ("piper", "Piper Voices", "waveform.circle"), ("gemini", "Gemini Voices", "sparkles"),
                                  ("openai", "OpenAI Voices", "waveform"), ("sarvam", "Sarvam Voices", "waveform"), ("elevenlabs", "ElevenLabs Voices", "waveform")], id: \.0) { option in
                             Toggle(option.1, systemImage: option.2, isOn: Binding(get: { studio.voiceSettings.ttsMode == option.0 },
-                                set: { if $0 { studio.voiceSettings.ttsMode = option.0 } }))
+                                set: { if $0 { speechEngine.wrappedValue = option.0 } }))
+                            .disabled(!studio.canSelectProvider(option.0, task: "tts_audio"))
                         }
                     }
                     Picker("Narration during playback", selection: $studio.voiceSettings.narrationPlayback) {

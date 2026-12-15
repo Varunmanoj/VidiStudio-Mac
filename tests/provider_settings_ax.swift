@@ -51,6 +51,30 @@ func settings() -> AXUIElement? {
         text($0,"AXIdentifier") == "com_apple_SwiftUI_Settings_window"
     }
 }
+// On first access SwiftUI can report the inspector's container until an
+// accessibility client queries its children. Materialize only the disclosure,
+// then ask the app again. Never set focus or accept the group as the result.
+func focusedHistoryDisclosure() -> AXUIElement? {
+    let id = "inspector-section-AI Processing"
+    func focused() -> AXUIElement? {
+        guard let node = get(app, "AXFocusedUIElement") else { return nil }
+        return (node as! AXUIElement)
+    }
+    func readDisclosure(_ node: AXUIElement) -> Bool {
+        if ["AXList", "AXOutline", "AXTable"].contains(text(node, "AXRole")) { return false }
+        if text(node, "AXIdentifier") == id {
+            _ = get(node, "AXFocused")
+            return true
+        }
+        return children(node).reversed().contains(where: readDisclosure)
+    }
+    guard var node = focused() else { return nil }
+    if text(node, "AXRole") == "AXGroup", readDisclosure(node), let actual = focused() {
+        node = actual
+    }
+    guard text(node, "AXRole") == "AXDisclosureTriangle", text(node, "AXIdentifier") == id else { return nil }
+    return node
+}
 // Run on a paused, completed local test copy with transcript, summary, descriptions
 // and at least one OpenAI recording. Only read the focused inspector, never all
 // transcript rows. Return to Transcript after the last check.
@@ -74,9 +98,7 @@ if args.contains("--tabs") {
         }
     }
     func focusedGroup() -> AXUIElement? {
-        guard let f = get(app,"AXFocusedUIElement") else { return nil }
-        let node = f as! AXUIElement
-        guard text(node,"AXIdentifier") == "inspector-section-AI Processing",
+        guard let node = focusedHistoryDisclosure(),
               let parent = get(node,"AXParent") else { return nil }
         return (parent as! AXUIElement)
     }
@@ -200,14 +222,10 @@ if args.contains("--commands") {
                 }
                 closeSettings()
             } else {
-                let id = "inspector-section-AI Processing"
                 // SwiftUI's native macOS disclosure reports a numeric AXValue. Ask the
                 // application for keyboard focus instead of materializing every media row.
                 func focusedHistory(expanded: Bool) -> AXUIElement? {
-                    guard let focused = get(app, "AXFocusedUIElement") else { return nil }
-                    let item = focused as! AXUIElement
-                    guard text(item, "AXRole") == "AXDisclosureTriangle",
-                          text(item, "AXIdentifier") == id,
+                    guard let item = focusedHistoryDisclosure(),
                           text(item, "AXDescription") == "AI Processing, " + (expanded ? "Expanded" : "Collapsed"),
                           (get(item, "AXValue") as? NSNumber)?.boolValue == expanded else { return nil }
                     return item
@@ -344,7 +362,7 @@ func verifyProviderMatrix() throws {
             throw TestFailure("Inaccessible \(key) at \(rect) in \(bounds)")
         }
     }
-    func checkMenu(_ id: String, expected: [String]) throws {
+    func checkMenu(_ id: String, expected: [String], enabled: [String: Bool] = [:]) throws {
         let picker = try field(id)
         try scroll(picker, id, focus: true)
         AXUIElementSetMessagingTimeout(picker, 0.35)
@@ -356,7 +374,12 @@ func verifyProviderMatrix() throws {
         guard names == expected, items.filter({ !text($0, "AXMenuItemMarkChar").isEmpty }).count == 1 else {
             throw TestFailure("Missing or unchecked \(id) menu. Found \(names)")
         }
-        print("Verified menu choices and one selection", id)
+        for item in items {
+            if let allowed = enabled[title(item)], get(item, "AXEnabled") as? Bool != allowed {
+                throw TestFailure("Wrong enabled state in \(id) for \(title(item)), expected \(allowed)")
+            }
+        }
+        print("Verified choices, availability and one selection", id)
     }
     cancelMenu()
     func checkEditor(_ compact: Bool, _ style: String) throws {
@@ -418,17 +441,38 @@ func verifyProviderMatrix() throws {
                       width < 950 || abs(dimensions(check).midY - dimensions(site).midY) < 3 else {
                     throw TestFailure("Overlapping or misaligned actions")
                 }
+                // The installed test profile uses either a disconnected key or
+                // a verified project with access to the supported catalogue.
+                let geminiStatus = try field("gemini-key-status")
+                let gemini = name(geminiStatus).localizedCaseInsensitiveContains("key verified")
+                let openAI = name(state).localizedCaseInsensitiveContains("key verified")
+                guard try get(field("openai-quality"), "AXEnabled") as? Bool == openAI else {
+                    throw TestFailure("OpenAI model profile availability disagrees with verification")
+                }
                 if width > 950 {
-                    try checkMenu("local-ai-provider", expected: ["Gemini", "OpenAI"])
+                    print("Verified provider status", "Gemini", gemini, "OpenAI", openAI)
+                    var allowed = ["Gemini": gemini, "OpenAI": openAI]
+                    try checkMenu("local-ai-provider", expected: ["Gemini", "OpenAI"], enabled: allowed)
+                    let selected = text(try field("local-ai-provider"), "AXValue")
+                    guard let inherited = allowed[selected] else { throw TestFailure("Missing default provider") }
+                    allowed["Use default"] = inherited
+                    for task in ["transcript", "summary", "audio_descriptions", "screen_text", "text_rewrite"] {
+                        try checkMenu("local-provider-" + task, expected: ["Use default", "Gemini", "OpenAI"],
+                                      enabled: allowed)
+                    }
                 }
                 try scroll(try field("local-provider-text_rewrite"), "Text operations", focus: true)
                 if tree(window).contains(where:{text($0, "AXIdentifier") == "openai-detail"}) {
-                    try scroll(try field("openai-detail"), "Output detail", focus: true)
+                    try scroll(try field("openai-detail"), "Output detail", focus: openAI)
                 }
                 try section("Narration")
                 let source = try field("narration-source")
                 try scroll(source, "Narration source", focus: true)
                 if width < 950 { try checkMenu("narration-source", expected: ["Local video", "YouTube video"]) }
+                try checkMenu("narration-engine", expected: ["Apple Voices", "Piper Voices", "Gemini Voices",
+                    "OpenAI Voices", "Sarvam Voices", "ElevenLabs Voices"], enabled: [
+                        "Apple Voices": true, "Piper Voices": true, "Gemini Voices": gemini, "OpenAI Voices": openAI
+                    ])
                 print("Verified secure field, status, controls and scrolling", style, Int(width), Int(dimensions(window).height))
             }
         }

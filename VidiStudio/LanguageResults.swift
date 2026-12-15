@@ -429,12 +429,12 @@ struct InspectorAIProcessing: View {
         ForEach(SavedAIProvider.allCases.filter { $0 != .vidi }, id: \.rawValue) { provider in
             let selected = provider.rawValue == (result.aiProcessing?[task]?.provider ?? "unknown")
             Button(provider.title, systemImage: selected ? "checkmark" : "tag") {
-                guard !selected, canAssign(result, task: task) else { return }
+                guard !selected, studio.canSelectProvider(provider.rawValue), canAssign(result, task: task) else { return }
                 editorActions.languageAction?("assign-result-ai-provider", [
                     "--result-id", result.id, "--ai-task", task, "--ai-provider", provider.rawValue
                 ])
             }
-            .disabled(selected)
+            .disabled(selected || !studio.canSelectProvider(provider.rawValue))
         }
     }
 }

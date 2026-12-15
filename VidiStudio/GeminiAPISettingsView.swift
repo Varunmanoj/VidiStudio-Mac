@@ -293,6 +293,7 @@ struct GeminiAPISettingsView: View {
                     Text("Static").tag("static")
                 }
                 .pickerStyle(.menu)
+                .disabled(!studio.verifiedGeminiKey)
                 .accessibilityHint("Choose Static for fixed video sampling or Agentic for model-directed video analysis.")
             }
         }
