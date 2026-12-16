@@ -370,7 +370,13 @@ func verifyProviderMatrix() throws {
         perform(picker, "AXShowMenu")
         wait()
         defer { cancelMenu() }
-        let items = menus().flatMap(children).filter { text($0,"AXRole") == "AXMenuItem" && !title($0).isEmpty }
+        var items: [AXUIElement] = []
+        for attempt in 0..<10 {
+            items = menus().flatMap(children).filter { text($0,"AXRole") == "AXMenuItem" && !title($0).isEmpty }
+            if !items.isEmpty { break }
+            if attempt == 4 && menus().isEmpty { perform(picker, "AXShowMenu") }
+            wait(0.15)
+        }
         let names = items.map(title)
         guard names == expected, items.filter({ !text($0, "AXMenuItemMarkChar").isEmpty }).count == 1 else {
             throw TestFailure("Missing or unchecked \(id) menu. Found \(names)")
@@ -383,6 +389,62 @@ func verifyProviderMatrix() throws {
         print("Verified choices, availability and one selection", id)
     }
     cancelMenu()
+    func geminiChoices(_ id: String) throws -> [String] {
+        let picker = try field("gemini-model-" + id)
+        try scroll(picker, id, focus: true)
+        AXUIElementSetMessagingTimeout(picker, 0.35)
+        perform(picker, "AXShowMenu")
+        wait()
+        defer { cancelMenu() }
+        let choices = menus().flatMap(children).filter {
+            text($0, "AXRole") == "AXMenuItem" && get($0, "AXEnabled") as? Bool == true
+        }.map(title).filter { !$0.isEmpty }
+        guard !choices.isEmpty else { throw TestFailure("Missing Gemini choices for " + id) }
+        print("Gemini choices", id, choices)
+        return choices
+    }
+    func verifyQuality() throws {
+        let quality = try field("openai-quality")
+        let original = text(quality, "AXValue")
+        let presets = ["Lower cost", "Balanced", "Higher quality"]
+        let modelIDs = ["transcript", "local_video", "summary", "audio_descriptions", "screen_text", "text_rewrite"]
+        let ids = Set(modelIDs.map { "openai-model-" + $0 } + ["openai-reasoning", "openai-detail"])
+        func verifyRows(_ value: String) throws {
+            let visible = tree(window).map { text($0, "AXIdentifier") }.filter { ids.contains($0) }
+            guard text(quality, "AXValue") == value, Set(visible) == (value == "Custom" ? ids : []) else {
+                throw TestFailure("Unexpected OpenAI controls for \(value): \(visible)")
+            }
+        }
+        try verifyRows(original)
+        // Leave a user's individual Custom choices intact.
+        guard presets.contains(original), get(quality, "AXEnabled") as? Bool == true else { return }
+        func select(_ value: String) throws {
+            try scroll(quality, "Quality", focus: true)
+            AXUIElementSetMessagingTimeout(quality, 0.35)
+            perform(quality, "AXShowMenu")
+            wait()
+            guard let item = menus().flatMap(children).first(where: { title($0) == value }),
+                  get(item, "AXEnabled") as? Bool == true else {
+                cancelMenu()
+                throw TestFailure("Unavailable Quality choice \(value)")
+            }
+            perform(item, "AXPress")
+            wait(0.55)
+            try verifyRows(value)
+        }
+        do {
+            try select("Custom")
+            try checkMenu("openai-reasoning", expected: ["Low", "Medium", "High"])
+            try checkMenu("openai-detail", expected: ["Low", "Medium", "High"])
+            for value in presets where value != original { try select(value) }
+            try select(original)
+        } catch {
+            cancelMenu()
+            try? select(original)
+            throw error
+        }
+        print("Verified all OpenAI quality choices and restored", original)
+    }
     func checkEditor(_ compact: Bool, _ style: String) throws {
         guard let editor = (get(app,"AXWindows") as? [AXUIElement])?.first(where: {
             text($0,"AXIdentifier").hasPrefix("project-editor-") && title($0).hasSuffix("— Transcript")
@@ -406,6 +468,26 @@ func verifyProviderMatrix() throws {
         check.waitUntilExit()
         guard check.terminationStatus == 0 else { throw TestFailure("Editor \(style) width \(width)") }
         print("Verified five editor tabs", style, Int(width))
+    }
+    if args.contains("--reload-openai") {
+        try section("AI")
+        let action = try field("openai-key-check")
+        guard get(action, "AXEnabled") as? Bool == true else { throw TestFailure("OpenAI reload unavailable") }
+        try scroll(action, "Reload OpenAI", focus: true)
+        perform(action, "AXPress")
+        let end = Date().addingTimeInterval(45)
+        var checking = false
+        repeat {
+            wait(0.2)
+            let status = name(try field("openai-key-status"))
+            if status.localizedCaseInsensitiveContains("checking") || get(action, "AXEnabled") as? Bool == false {
+                checking = true
+            } else if checking && status.localizedCaseInsensitiveContains("key verified") {
+                print("Verified live OpenAI model reload", status)
+                return
+            }
+        } while Date() < end
+        throw TestFailure("No verified OpenAI reload observed")
     }
     let initialSize = dimensions(window).size
     let initialAppearance = text(try appearance(), "AXValue")
@@ -444,7 +526,16 @@ func verifyProviderMatrix() throws {
                 }
                 // The installed test profile uses either a disconnected key or
                 // a verified project with access to the supported catalogue.
-                let geminiStatus = try field("gemini-key-status")
+                // The key check can finish while reading other controls. Take a settled snapshot.
+                var geminiStatus = try field("gemini-key-status")
+                let deadline = Date().addingTimeInterval(30)
+                while name(geminiStatus).localizedCaseInsensitiveContains("checking") && Date() < deadline {
+                    wait(0.4)
+                    geminiStatus = try field("gemini-key-status")
+                }
+                guard !name(geminiStatus).localizedCaseInsensitiveContains("checking") else {
+                    throw TestFailure("Gemini key check did not finish")
+                }
                 let gemini = name(geminiStatus).localizedCaseInsensitiveContains("key verified")
                 let openAI = name(state).localizedCaseInsensitiveContains("key verified")
                 guard try get(field("openai-quality"), "AXEnabled") as? Bool == openAI else {
@@ -452,6 +543,14 @@ func verifyProviderMatrix() throws {
                 }
                 if width > 950 {
                     print("Verified provider status", "Gemini", gemini, "OpenAI", openAI)
+                    if gemini && CommandLine.arguments.contains("--catalog") {
+                        let videos = try geminiChoices("summary")
+                        let descriptions = try geminiChoices("audio_descriptions")
+                        let narration = try geminiChoices("tts_audio")
+                        guard videos == descriptions, Set(videos).isDisjoint(with: narration) else {
+                            throw TestFailure("Inconsistent Gemini choices across tasks")
+                        }
+                    }
                     var allowed = ["Gemini": gemini, "OpenAI": openAI]
                     try checkMenu("local-ai-provider", expected: ["Gemini", "OpenAI"], enabled: allowed)
                     let selected = text(try field("local-ai-provider"), "AXValue")
@@ -464,6 +563,7 @@ func verifyProviderMatrix() throws {
                     }
                 }
                 try scroll(try field("local-provider-text_rewrite"), "Text operations", focus: true)
+                try verifyQuality()
                 if tree(window).contains(where:{text($0, "AXIdentifier") == "openai-detail"}) {
                     try scroll(try field("openai-detail"), "Output detail", focus: openAI)
                 }

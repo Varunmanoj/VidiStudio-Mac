@@ -15,9 +15,9 @@ private final class TestStudio {
     var settings = TestSettings()
     var apiKeyVerified: Bool?
     var geminiModelsLoaded = false
-    struct Option { let name: String }
+    struct Option { let name: String; var capability: String? = nil }
     typealias GeminiModelOption = Option
-    var availableGeminiModels = (VertexModelPolicy.bundled?.preferred.values.flatMap { $0 } ?? []).map(Option.init)
+    var availableGeminiModels = (VertexModelPolicy.bundled?.preferred.values.flatMap { $0 } ?? []).map { Option(name: $0) }
     // TASK_MODELS
     // CAN_CHOOSE
 }

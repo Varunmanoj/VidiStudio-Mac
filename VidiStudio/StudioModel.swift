@@ -243,18 +243,21 @@ struct GeminiModelOption: Identifiable, Hashable {
     let name: String
     let displayName: String
     let supportedActions: [String]
+    let capability: String?
     var id: String { name }
 
     init?(dictionary: [String: Any]) {
         guard let name = dictionary["name"] as? String, !name.isEmpty else { return nil }
         self.name = name
         displayName = dictionary["displayName"] as? String ?? name
+        capability = dictionary["capability"] as? String
         supportedActions = dictionary["supportedActions"] as? [String] ?? []
     }
 
     init(name: String) {
         self.name = name
         displayName = name
+        capability = nil
         supportedActions = []
     }
 }
@@ -1285,6 +1288,7 @@ struct StudioSettings: Codable, Equatable {
     var openAIDetail = "low"
     var openAIModels: [String: String] = [:]
     var openAIModelIDs: [String] = []
+    var openAIVideoModels: [String: [String]]?
     var openAIKeyValid = false
     var openAISpeechModel = "gpt-realtime-2.1-mini"
     var openAIVoice = "marin"
@@ -2318,6 +2322,7 @@ final class StudioModel {
         if merged["ttsMode"] as? String == "vidi" { merged["ttsMode"] = "system" }
         if let data = try? JSONSerialization.data(withJSONObject: merged), let decoded = try? JSONDecoder().decode(StudioSettings.self, from: data) {
             settings = decoded
+            settings.useOpenAIPreset(decoded.openAIProfile)
         }
         let migratedVideoProcessing = settings.videoProcessing == "standard"
         if migratedVideoProcessing { settings.videoProcessing = "static" }
@@ -3224,10 +3229,11 @@ final class StudioModel {
     }
     func geminiModels(for stage: String) -> [GeminiModelOption] {
         guard let policy = VertexModelPolicy.bundled else { return [] }
-        let allowed = policy.preferred[policy.stages[stage] ?? "multimodal"] ?? []
-        return allowed.compactMap { name in
-            geminiModelsLoaded ? availableGeminiModels.first(where: { $0.name == name }) : GeminiModelOption(name: name)
-        }
+        let capability = policy.stages[stage] ?? "multimodal"
+        let allowed = policy.preferred[capability] ?? []
+        guard geminiModelsLoaded else { return allowed.map { GeminiModelOption(name: $0) } }
+        let preferred = allowed.compactMap { name in availableGeminiModels.first { $0.name == name } }
+        return preferred + availableGeminiModels.filter { $0.capability == capability && !allowed.contains($0.name) }
     }
 
     private func chooseAvailableGeminiModels() {

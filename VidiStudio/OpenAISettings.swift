@@ -15,7 +15,7 @@ struct APIKeyStatusIcon: View {
 
 struct OpenAICatalog: Decodable {
     struct Preset: Decodable {
-        let textModel: String
+        let models: [String: String]
         let reasoning: String
         let detail: String
     }
@@ -40,7 +40,9 @@ extension StudioSettings {
     ]
 
     func openAIChoices(_ task: String) -> [String] {
-        (OpenAICatalog.bundled?.models[task] ?? []).filter { openAIModelIDs.contains($0) }
+        let bundled = OpenAICatalog.bundled?.models[task] ?? []
+        let discovered = openAIVideoModels?[task] ?? []
+        return (bundled + discovered).filter { openAIModelIDs.contains($0) }
     }
 
     mutating func useOpenAIPreset(_ name: String) {
@@ -48,7 +50,7 @@ extension StudioSettings {
         openAIProfile = name
         openAIReasoning = preset.reasoning
         openAIDetail = preset.detail
-        for task in ["screen_text", "text_rewrite"] { openAIModels[task] = preset.textModel }
+        openAIModels = preset.models
     }
 
     func localProvider(_ task: String) -> String {
@@ -93,6 +95,7 @@ extension StudioModel {
         DeveloperKeyVerification.openAI.invalidate()
         settings.openAIKeyValid = false
         settings.openAIModelIDs = []
+        settings.openAIVideoModels = nil
         openAIKeyStatus = "unchecked"
         openAIKeyMessage = value.isEmpty ? "OpenAI API key removed." : "OpenAI key not checked."
     }
@@ -115,6 +118,7 @@ extension StudioModel {
         if status == "valid", let ids = event["openAIModelIDs"] as? [String] {
             DeveloperKeyVerification.openAI.accept(key, revision: revision)
             settings.openAIModelIDs = ids
+            settings.openAIVideoModels = event["openAIVideoModels"] as? [String: [String]]
             settings.openAIKeyValid = true
             openAIKeyMessage = ids.isEmpty ? "Key verified. No supported models available." :
                 "OpenAI API key verified. \(ids.count) supported models."
@@ -123,6 +127,7 @@ extension StudioModel {
                 DeveloperKeyVerification.openAI.invalidate()
                 settings.openAIKeyValid = false
                 settings.openAIModelIDs = []
+                settings.openAIVideoModels = nil
             }
             openAIKeyMessage = (event["validationMessage"] ?? event["message"]) as? String ?? "OpenAI key check incomplete."
         }
@@ -284,22 +289,14 @@ struct OpenAISettingsSections: View {
             studio.settings.localProviderOverrides[task] = id == "default" ? nil : id
         })
     }
-    private func custom(_ field: Binding<String>) -> Binding<String> {
-        Binding(get: { field.wrappedValue }, set: { value in
-            guard field.wrappedValue != value else { return }
-            field.wrappedValue = value
-            studio.settings.openAIProfile = "custom"
-        })
-    }
     private func openAIModel(_ key: String) -> Binding<String> {
-        custom(Binding(get: { studio.settings.openAIModels[key] ?? "" }, set: { value in
+        Binding(get: { studio.settings.openAIModels[key] ?? "" }, set: { value in
             studio.settings.openAIModels[key] = value
-        }))
+        })
     }
     private func modelSection(_ catalog: OpenAICatalog) -> some View {
         let levels = catalog.levels.map { ($0, $0.capitalized) }
         let ready = studio.openAIReady
-        let supported = profiles.filter { studio.settings.openAIModelIDs.contains(catalog.presets[$0.0]?.textModel ?? "") }
         let quality = Binding(get: { studio.settings.openAIProfile }, set: { name in
             if name == "custom" { studio.settings.openAIProfile = name }
             else { studio.settings.useOpenAIPreset(name) }
@@ -307,16 +304,20 @@ struct OpenAISettingsSections: View {
         let choices = [("transcript", "Speech transcription"), ("local_video", "Transcript timing")] + StudioSettings.analysisTasks.dropFirst()
         return Section {
             ProviderChoice(title: "Quality", id: "openai-quality", value: quality,
-                           options: (ready ? supported : profiles) + [("custom", "Custom")], icon: "slider.horizontal.3",
-                           enabled: ready)
-            ForEach(choices, id: \.0) { task in
-                ProviderChoice(title: task.1, id: "openai-model-" + task.0, value: openAIModel(task.0),
-                               options: (ready ? studio.settings.openAIChoices(task.0) : catalog.models[task.0] ?? [])
-                                .map { ($0, AIModelDisplay.name($0)) }, enabled: ready)
+                           options: profiles + [("custom", "Custom")], icon: "slider.horizontal.3",
+                           enabled: ready, canSelect: { name in
+                               name == "custom" || studio.settings.openAIModelIDs.contains(catalog.presets[name]?.models["text_rewrite"] ?? "")
+                           })
+            if studio.settings.openAIProfile == "custom" {
+                ForEach(choices, id: \.0) { task in
+                    ProviderChoice(title: task.1, id: "openai-model-" + task.0, value: openAIModel(task.0),
+                                   options: (ready ? studio.settings.openAIChoices(task.0) : catalog.models[task.0] ?? [])
+                                    .map { ($0, AIModelDisplay.name($0)) }, enabled: ready)
+                }
+                ProviderChoice(title: "Reasoning", id: "openai-reasoning", value: $studio.settings.openAIReasoning, options: levels, enabled: ready)
+                ProviderChoice(title: "Output detail", id: "openai-detail", value: $studio.settings.openAIDetail,
+                               options: levels, icon: "text.alignleft", enabled: ready)
             }
-            ProviderChoice(title: "Reasoning", id: "openai-reasoning", value: custom($studio.settings.openAIReasoning), options: levels, enabled: ready)
-            ProviderChoice(title: "Output detail", id: "openai-detail", value: custom($studio.settings.openAIDetail),
-                           options: levels, icon: "text.alignleft", enabled: ready)
         } header: { Label("OpenAI · Local video", systemImage: "circle.circle").accessibilityAddTraits(.isHeader).accessibilityHeading(.h2) }
     }
 }
