@@ -258,8 +258,10 @@ struct SettingsView: View {
                     ProviderChoice(title: "Video source", id: "narration-source", value: $studio.voiceSettingsSource,
                                    options: [("local", "Local video"), ("youtube", "YouTube video")], icon: "film")
                     let speechEngine = Binding<String>(get: { studio.voiceSettings.ttsMode }, set: { engine in
-                        guard studio.canSelectProvider(engine, task: "tts_audio") else { return }
+                        guard studio.canSelectProvider(engine, task: "tts_audio"),
+                              engine != studio.voiceSettings.ttsMode else { return }
                         studio.voiceSettings.ttsMode = engine
+                        ConnectivityService.shared.warnVoiceSelection(studio.voiceSettings.narrationService)
                     })
                     Picker("Speech engine", selection: speechEngine) {
                         Label("Apple Voices", systemImage: "speaker.wave.2").tag("system")
@@ -456,11 +458,10 @@ struct SettingsView: View {
         .onChange(of: studio.settingsSection) { _, updated in
             if !canOpenSection(updated) { studio.settingsSection = "Appearance" }
         }
-        .onChange(of: ConnectivityService.shared.state(studio.voiceSettings.narrationService ?? .gemini)) { _, _ in
-            ConnectivityService.shared.warnVoiceSelection(studio.voiceSettings.narrationService)
+        .onChange(of: ConnectivityService.shared.state(studio.voiceSettings.narrationService ?? .gemini)) { _, state in
+            ConnectivityService.shared.noteVoiceConnection(studio.voiceSettings.narrationService, state: state)
         }
         .onChange(of: studio.voiceSettings.ttsMode) { _, mode in
-            ConnectivityService.shared.warnVoiceSelection(studio.voiceSettings.narrationService)
             guard mode == "piper" else { return }
             let manager = PiperVoiceManager.shared
             manager.refresh()

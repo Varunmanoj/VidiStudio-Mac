@@ -73,6 +73,9 @@ final class ConnectivityService {
         }
     }
     private var voiceSelectionWarning = VoiceSelectionWarning()
+    func noteVoiceConnection(_ service: OnlineService?, state: ConnectionState) {
+        voiceSelectionWarning.noteConnection(service, state: state)
+    }
     func warnVoiceSelection(_ service: OnlineService?) {
         guard voiceSelectionWarning.shouldWarn(service, state: service.map(state) ?? .available), let service else { return }
         showVoiceFailure(service, fallback: "")

@@ -110,6 +110,11 @@ import AppKit
             settings.ttsMode = provider.rawValue
             for command in ["synthesize-tts", "synthesize-speech", "synthesize-changed", "preview-tts"] { precondition(needs(command) == [provider]) }
             var warning = VoiceSelectionWarning()
+            warning.noteConnection(provider, state: .offline)
+            precondition(warning.shouldWarn(provider, state: .offline))
+            warning.noteConnection(provider, state: .unreachable)
+            precondition(!warning.shouldWarn(provider, state: .unreachable))
+            warning.noteConnection(provider, state: .available)
             precondition(warning.shouldWarn(provider, state: .offline))
             precondition(!warning.shouldWarn(provider, state: .offline))
             precondition(!warning.shouldWarn(provider, state: .checking))

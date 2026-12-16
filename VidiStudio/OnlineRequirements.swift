@@ -83,6 +83,9 @@ enum OnlineRequirements {
 /// Rechecks must not reopen a dismissed warning before the connection recovers.
 struct VoiceSelectionWarning {
     private var warnedService: OnlineService?
+    mutating func noteConnection(_ service: OnlineService?, state: ConnectionState) {
+        if service == warnedService, state == .available { warnedService = nil }
+    }
     mutating func shouldWarn(_ service: OnlineService?, state: ConnectionState) -> Bool {
         guard let service else { warnedService = nil; return false }
         if state == .available { warnedService = nil; return false }
