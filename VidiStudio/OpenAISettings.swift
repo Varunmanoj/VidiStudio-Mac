@@ -102,6 +102,7 @@ extension StudioModel {
 
     func checkOpenAIKey() {
         guard !busy, !settings.openAIKey.isEmpty else { return }
+        DeveloperKeyVerification.openAI.beginCheck()
         openAIKeyStatus = "checking"
         openAIKeyMessage = "Checking OpenAI API key…"
         execute("check-openai-key") { [weak self] _ in

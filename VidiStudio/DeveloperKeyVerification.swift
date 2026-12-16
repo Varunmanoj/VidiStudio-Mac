@@ -28,6 +28,9 @@ final class DeveloperKeyVerification {
         return verified == fingerprint(key)
     }
 
+    // A newer manual request supersedes a launch check without revoking a valid key.
+    func beginCheck() { revision = UUID() }
+
     @discardableResult func invalidate() -> UUID {
         revision = UUID()
         verified = nil

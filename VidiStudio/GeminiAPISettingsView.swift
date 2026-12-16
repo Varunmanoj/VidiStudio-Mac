@@ -100,7 +100,7 @@ struct GeminiAPISettingsView: View {
 
     private var keyStatusLabel: String {
         guard hasApiKey else { return "No API Key Entered" }
-        if studio.busy { return "Checking API key…" }
+        if studio.busy || studio.refreshingGeminiCatalog { return "Checking API key…" }
         if let failure = studio.apiKeyCheckFailureMessage { return "API Key Check Incomplete. " + failure }
         if studio.apiKeyVerified == true { return "API Key Verified. " + (studio.apiKeyVerificationMessage ?? "") }
         if studio.apiKeyVerified == false { return "Invalid API Key. " + (studio.apiKeyVerificationMessage ?? "Google rejected this key.") }
@@ -152,6 +152,8 @@ struct GeminiAPISettingsView: View {
                     }
                     .onAppear { apiKey = studio.settings.apiKey }
                     .onChange(of: apiKey) { _, newValue in
+                        // Populating the field from Keychain is not an edit.
+                        guard newValue != studio.settings.apiKey else { return }
                         studio.setDeveloperApiKey(newValue)
                         keyDebounceTask?.cancel()
                         let trimmed = newValue.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -213,11 +215,6 @@ struct GeminiAPISettingsView: View {
             if let result {
                 NSAccessibility.post(element: NSApp as Any, notification: .announcementRequested,
                     userInfo: [.announcement: "API Key Check Incomplete. " + result, .priority: NSAccessibilityPriorityLevel.medium.rawValue])
-            }
-        }
-        .onAppear {
-            if hasApiKey && studio.apiKeyVerified == nil && !studio.busy && ConnectivityService.shared.available(.gemini) {
-                studio.checkGeminiApiKey()
             }
         }
 

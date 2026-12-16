@@ -94,10 +94,13 @@ final class VidiStudioAppDelegate: NSObject, NSApplicationDelegate {
 struct VidiStudioApp: App {
     @Environment(\.openWindow) private var openWindow
     @NSApplicationDelegateAdaptor(VidiStudioAppDelegate.self) private var appDelegate
-    @State private var studio = StudioModel()
+    @State private var studio: StudioModel
     @State private var openProjects = OpenProjectRegistry()
     init() {
         NSWindow.allowsAutomaticWindowTabbing = false
+        let library = StudioModel()
+        _studio = State(initialValue: library)
+        library.refreshProviderCatalogsOnLaunch()
     }
     var body: some Scene {
         Window("VidiStudio", id: "studio") {

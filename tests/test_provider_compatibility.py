@@ -18,6 +18,21 @@ import provider_policy as policy
 
 
 class ProviderPolicyTests(unittest.TestCase):
+    def test_saved_provider_refresh_is_scoped_to_app_launch(self):
+        app = (ROOT / 'VidiStudio/VidiStudioApp.swift').read_text()
+        studio = (ROOT / 'VidiStudio/StudioModel.swift').read_text()
+        settings = (ROOT / 'VidiStudio/GeminiAPISettingsView.swift').read_text()
+        self.assertEqual(app.count('library.refreshProviderCatalogsOnLaunch()'), 1)
+        launch = studio.split('func refreshProviderCatalogsOnLaunch()', 1)[1].split('func loadGeminiModels()', 1)[0]
+        self.assertIn('if settings.hasPersonalGeminiKey', launch)
+        self.assertIn('if !settings.openAIKey.trimmingCharacters', launch)
+        self.assertIn('network.available(service)', launch)
+        self.assertIn('verification.revision == revision, key ==', launch)
+        self.assertIn('process.arguments = [gemini ? "check-api-key" : "check-openai-key"]', launch)
+        self.assertNotIn('execute(', launch)
+        self.assertIn('guard newValue != studio.settings.apiKey else { return }', settings)
+        self.assertNotIn('hasApiKey && studio.apiKeyVerified == nil', settings)
+
     def test_job_reads_one_settings_snapshot_and_releases_it_on_success_and_cancel(self):
         import vidistudio_engine as engine
         previous = os.environ.get('VIDISTUDIO_CONFIG')

@@ -1,3 +1,4 @@
+import Observation
 import Foundation
 import AVFoundation
 import SwiftUI
@@ -1871,6 +1872,7 @@ final class StudioModel {
     }
     var availableGeminiModels: [GeminiModelOption] = []
     var geminiModelsLoaded = false
+    var refreshingGeminiCatalog = false
     var canChooseDeveloperModels: Bool {
         settings.aiProvider != "vertex" && settings.hasApiKey && apiKeyVerified == true && geminiModelsLoaded
     }
@@ -3162,6 +3164,105 @@ final class StudioModel {
         recent.insert(folder.path, at: 0)
         UserDefaults.standard.set(Array(recent.prefix(50)), forKey: "recentProjectFolders")
     }
+    private func acceptGeminiCatalog(_ rawModels: [[String: Any]], event: [String: Any], checkedKey: String, keyRevision: UUID) {
+        availableGeminiModels = rawModels.compactMap(GeminiModelOption.init(dictionary:))
+        geminiModelsLoaded = true
+        chooseAvailableGeminiModels()
+        DeveloperKeyVerification.shared.accept(checkedKey, revision: keyRevision)
+        apiKeyVerified = true
+        apiKeyCheckFailureMessage = nil
+        aiServiceIssue = nil
+        if let plan = event["plan"] as? String {
+            settings.geminiPlan = plan
+        }
+        let planName = (event["plan"] as? String ?? settings.geminiPlan) == "paid" ? "Paid Plan" : "Free Plan"
+        apiKeyVerificationMessage = "The entered Gemini API key is valid. \(availableGeminiModels.count) models available (\(planName))."
+    }
+
+    // Only the app's library model starts these checks. Each editor can still run its own jobs.
+    func refreshProviderCatalogsOnLaunch() {
+        if settings.hasPersonalGeminiKey { scheduleCatalogRefresh(.gemini, verification: .shared) }
+        if !settings.openAIKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            scheduleCatalogRefresh(.openai, verification: .openAI)
+        }
+    }
+
+    private func scheduleCatalogRefresh(_ service: OnlineService, verification: DeveloperKeyVerification) {
+        let revision = verification.revision
+        Task { @MainActor in
+            // An offline launch waits for the first connection. Key edits or a manual check cancel this wait.
+            let network = ConnectivityService.shared
+            for await ready in Observations({ verification.revision != revision || network.available(service) }) {
+                if ready { break }
+            }
+            guard revision == verification.revision else { return }
+            let gemini = service == .gemini
+            let key = gemini ? settings.apiKey : settings.openAIKey
+            guard !key.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+            if gemini { refreshingGeminiCatalog = true }
+            else {
+                openAIKeyStatus = "checking"
+                openAIKeyMessage = "Checking OpenAI API key…"
+            }
+            defer { if gemini { refreshingGeminiCatalog = false } }
+            let output = await Self.launchCatalogRequest(gemini: gemini, key: key)
+            guard verification.revision == revision, key == (gemini ? settings.apiKey : settings.openAIKey) else { return }
+            let result = output.split(separator: 10).compactMap {
+                try? JSONSerialization.jsonObject(with: Data($0)) as? [String: Any]
+            }.last { $0["keyStatus"] != nil }
+            if !gemini {
+                if let result { handleOpenAIKeyResult(result, key: key, revision: revision) }
+                else {
+                    openAIKeyStatus = "unavailable"
+                    openAIKeyMessage = "OpenAI model refresh incomplete. Try again."
+                }
+            } else if let result, result["keyStatus"] as? String == "invalid" {
+                verification.invalidate()
+                availableGeminiModels = []
+                geminiModelsLoaded = false
+                apiKeyVerified = false
+                apiKeyVerificationMessage = result["validationMessage"] as? String
+                apiKeyCheckFailureMessage = nil
+            } else if let result, result["keyValid"] as? Bool == true,
+                      let rows = result["models"] as? [[String: Any]], !rows.isEmpty {
+                acceptGeminiCatalog(rows, event: result, checkedKey: key, keyRevision: revision)
+            } else {
+                apiKeyCheckFailureMessage = "Gemini model refresh incomplete. Try again."
+            }
+        }
+    }
+
+    // Do not take the foreground engine slot, change the project selection or let plan detection
+    // rewrite the user's config file. Pass only the requested provider's credential to this child.
+    private nonisolated static func launchCatalogRequest(gemini: Bool, key: String) async -> Data {
+        await Task.detached(priority: .utility) {
+            guard let engine = Bundle.main.resourceURL?.appendingPathComponent("Engine/vidistudio-engine") else { return Data() }
+            let scratch = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".json")
+            defer { try? FileManager.default.removeItem(at: scratch) }
+            let process = Process(), output = Pipe()
+            process.executableURL = engine
+            process.arguments = [gemini ? "check-api-key" : "check-openai-key"]
+            var environment = ProcessInfo.processInfo.environment
+            for name in ["VIDISTUDIO_API_KEY", "VIDISTUDIO_OPENAI_API_KEY", "VIDISTUDIO_VERTEX_KEY",
+                         "VIDISTUDIO_USE_GOOGLE_CLOUD_ANALYSIS", "VIDISTUDIO_SARVAM_API_KEY",
+                         "VIDISTUDIO_ELEVENLABS_API_KEY", "GOOGLE_API_KEY", "GEMINI_API_KEY", "OPENAI_API_KEY"] {
+                environment.removeValue(forKey: name)
+            }
+            environment["VIDISTUDIO_CONFIG"] = scratch.path
+            environment[gemini ? "VIDISTUDIO_API_KEY" : "VIDISTUDIO_OPENAI_API_KEY"] = key
+            process.environment = environment
+            process.standardOutput = output
+            process.standardError = FileHandle.nullDevice
+            do { try process.run() } catch { return Data() }
+            let watchdog = DispatchWorkItem { if process.isRunning { process.terminate() } }
+            DispatchQueue.global().asyncAfter(deadline: .now() + 60, execute: watchdog)
+            defer { watchdog.cancel() }
+            let data = output.fileHandleForReading.readDataToEndOfFile()
+            process.waitUntilExit()
+            return process.terminationStatus == 0 ? data : Data()
+        }.value
+    }
+
     func loadGeminiModels() {
         guard settings.aiProvider != "vertex" else { return }
         guard !busy else { return }
@@ -3845,18 +3946,7 @@ final class StudioModel {
                     if let text = event["screenText"] as? String { screenText = text; screenTimestamp = event["timestamp"] as? Double ?? 0 }
                     if isKeyCheck, !eventIsError, event["keyValid"] as? Bool == true, let rawModels = event["models"] as? [[String: Any]] {
                         keyCheckGotVerdict = true
-                        availableGeminiModels = rawModels.compactMap(GeminiModelOption.init(dictionary:))
-                        geminiModelsLoaded = true
-                        chooseAvailableGeminiModels()
-                        DeveloperKeyVerification.shared.accept(checkedKey, revision: keyRevision)
-                        apiKeyVerified = true
-                        apiKeyCheckFailureMessage = nil
-                        aiServiceIssue = nil
-                        if let plan = event["plan"] as? String {
-                            settings.geminiPlan = plan
-                        }
-                        let planName = (event["plan"] as? String ?? settings.geminiPlan) == "paid" ? "Paid Plan" : "Free Plan"
-                        apiKeyVerificationMessage = "The entered Gemini API key is valid. \(availableGeminiModels.count) models available (\(planName))."
+                        acceptGeminiCatalog(rawModels, event: event, checkedKey: checkedKey, keyRevision: keyRevision)
                     }
                     if (command.hasPrefix("cloud-") || makingAICopy), !eventIsError, NSApp.isActive,
                        let status = event["message"] as? String {

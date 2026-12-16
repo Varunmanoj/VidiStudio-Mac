@@ -469,6 +469,22 @@ func verifyProviderMatrix() throws {
         guard check.terminationStatus == 0 else { throw TestFailure("Editor \(style) width \(width)") }
         print("Verified five editor tabs", style, Int(width))
     }
+    if args.contains("--launch-catalog") {
+        // Opt-in with two real saved keys. Do not press a reload button or read a password.
+        try section("AI")
+        for provider in ["gemini", "openai"] {
+            let status = name(try field(provider + "-key-status"))
+            guard status.localizedCaseInsensitiveContains("key verified"),
+                  status.localizedCaseInsensitiveContains("models") else {
+                throw TestFailure("Launch catalog not verified for " + provider)
+            }
+            print("Verified launch catalog", provider)
+        }
+        let video = try geminiChoices("summary")
+        let descriptions = try geminiChoices("audio_descriptions")
+        guard video == descriptions else { throw TestFailure("Launch catalog mismatch") }
+        return
+    }
     if args.contains("--reload-openai") {
         try section("AI")
         let action = try field("openai-key-check")
