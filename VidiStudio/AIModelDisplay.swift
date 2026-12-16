@@ -45,6 +45,23 @@ enum AIModelDisplay {
     }
 }
 
+/// The opt-in Gemini action ranks numeric releases only within a task's eligible
+/// catalog. Break ties by ID so both desktops agree even if the API order differs.
+enum GeminiModelVersion {
+    static func latest(_ choices: [String]) -> String? {
+        func rank(_ id: String) -> (Int, Int, Int) {
+            let leaf = String(id.split(separator: "/").last ?? "")
+            let parts = leaf.dropFirst("gemini-".count).prefix { $0.isNumber || $0 == "." }
+                .split(separator: ".").prefix(3).map { Int($0) ?? 0 } + [0, 0, 0]
+            return (parts[0], parts[1], parts[2])
+        }
+        return choices.min { lhs, rhs in
+            let a = rank(lhs), b = rank(rhs)
+            return a == b ? lhs < rhs : a > b
+        }
+    }
+}
+
 /// Count the current contribution to one channel, never the number of API calls or history entries.
 struct SegmentProcessingTotals {
     private var counts: [String: [String: Int]] = [:]

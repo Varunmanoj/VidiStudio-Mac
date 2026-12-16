@@ -27,6 +27,12 @@ private final class TestStudio {
     // BIND_MODEL
 
     @MainActor static func main() {
+        for id in ["gemini-pro-latest", "models/gemini-flash-latest", "GEMINI-FLASH-LITE-LATEST"] {
+            precondition(VertexModelPolicy.isRollingAlias(id))
+        }
+        for id in ["gemini-3.8-pro", "gemini-3.5-flash-lite", "gemini-4-neon"] {
+            precondition(!VertexModelPolicy.isRollingAlias(id))
+        }
         let form = Self()
         let studio = form.studio
         let arguments = Array(CommandLine.arguments.dropFirst())

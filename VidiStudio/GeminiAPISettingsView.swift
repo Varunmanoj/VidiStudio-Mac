@@ -6,7 +6,6 @@ private struct GeminiModelRow: Identifiable {
 }
 
 private enum GeminiModelGroup: Int, CaseIterable, Identifiable {
-    case latest
     case flash
     case flashLite
     case pro
@@ -19,7 +18,6 @@ private enum GeminiModelGroup: Int, CaseIterable, Identifiable {
 
     var title: String {
         switch self {
-        case .latest: "Latest"
         case .flash: "Flash"
         case .flashLite: "Flash-Lite"
         case .pro: "Pro"
@@ -62,6 +60,11 @@ struct VertexModelPolicy: Decodable {
     let stages: [String: String]
     let preferred: [String: [String]]
     let expressModels: [String]
+
+    // Keep rolling aliases out of new selections. Never rewrite an existing result.
+    static func isRollingAlias(_ id: String) -> Bool {
+        id.lowercased().split(separator: "/").last?.split(separator: "-").contains("latest") == true
+    }
 
     static let bundled: VertexModelPolicy? = {
         struct Defaults: Decodable { let vertexModelPolicy: VertexModelPolicy }
@@ -285,13 +288,22 @@ struct GeminiAPISettingsView: View {
         }
         Section {
             DisclosureGroup("Advanced", isExpanded: $advancedExpanded) {
+                TextField("API version", text: $studio.settings.apiVersion)
+                    .accessibilityIdentifier("gemini-api-version")
                 Picker("Video processing", selection: $studio.settings.videoProcessing) {
                     Text("Agentic").tag("agentic")
                     Text("Static").tag("static")
                 }
                 .pickerStyle(.menu)
+                .contextMenu {
+                    choiceMenu($studio.settings.videoProcessing, options: [("agentic", "Agentic"), ("static", "Static")])
+                }
                 .disabled(!studio.verifiedGeminiKey)
+                .accessibilityIdentifier("gemini-video-processing")
                 .accessibilityHint("Choose Static for fixed video sampling or Agentic for model-directed video analysis.")
+                latestModelsAction
+                    .accessibilityIdentifier("gemini-use-latest")
+                    .contextMenu { latestModelsAction }
             }
         }
     }
@@ -305,6 +317,26 @@ struct GeminiAPISettingsView: View {
                 return values.count == 1 ? values.first! : "auto"
             }, set: { studio.settings.defaultOutputLanguage = $0 }))
         } header: { Text("Language").accessibilityAddTraits(.isHeader).accessibilityHeading(.h2) }
+    }
+
+    private var canSelectLatest: Bool {
+        studio.canChooseDeveloperModels && studio.availableGeminiModels.contains { !VertexModelPolicy.isRollingAlias($0.name) }
+    }
+
+    private var latestModelsAction: some View {
+        Button("Use latest available models", systemImage: "arrow.clockwise") {
+            guard canSelectLatest else { return }
+            // Like the Windows button, this is an explicit edit, never part of a catalog refresh.
+            var models = studio.settings.models
+            for group in VertexModelPolicy.bundled?.projectModelGroups ?? [] where !group.signInOnly {
+                for row in group.rows {
+                    let choices = studio.geminiModels(for: row.stage).map(\.name)
+                    if let latest = GeminiModelVersion.latest(choices) { models[row.id] = latest }
+                }
+            }
+            studio.settings.models = models
+        }
+        .disabled(!canSelectLatest)
     }
 
     private func modelBinding(_ row: VertexModelPolicy.ProjectModelRow) -> Binding<String> {
@@ -322,8 +354,9 @@ struct GeminiAPISettingsView: View {
         let groups = modelGroups(for: row.stage)
         let current = selection.wrappedValue
         let valid = groups.contains { group in group.options.contains { $0.name == current } }
+        let needsChoice = current.isEmpty || VertexModelPolicy.isRollingAlias(current)
         return Picker(row.label, selection: selection) {
-            if !valid { Text(current.isEmpty ? "Choose a model" : "Replace " + AIModelDisplay.name(current)).tag(current).disabled(true) }
+            if !valid { Text(needsChoice ? "Choose a model" : "Replace " + AIModelDisplay.name(current)).tag(current).disabled(true) }
             ForEach(groups) { modelGroup in
                 modelOptionsSection(modelGroup.group.title, options: modelGroup.options)
             }
@@ -367,7 +400,6 @@ struct GeminiAPISettingsView: View {
     private func modelGroup(for name: String) -> GeminiModelGroup {
         let normalized = name.lowercased()
         if normalized.range(of: #"^(?:models/)?gemini-4(?:[.-]|$)"#, options: .regularExpression) != nil { return .gemini4 }
-        if normalized.contains("latest") { return .latest }
         if normalized.contains("tts") || normalized.contains("transcribe") { return .speech }
         if normalized.contains("flash-lite") { return .flashLite }
         if normalized.contains("pro") { return .pro }

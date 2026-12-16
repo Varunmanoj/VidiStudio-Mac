@@ -3331,10 +3331,12 @@ final class StudioModel {
     func geminiModels(for stage: String) -> [GeminiModelOption] {
         guard let policy = VertexModelPolicy.bundled else { return [] }
         let capability = policy.stages[stage] ?? "multimodal"
-        let allowed = policy.preferred[capability] ?? []
+        let allowed = (policy.preferred[capability] ?? []).filter { !VertexModelPolicy.isRollingAlias($0) }
         guard geminiModelsLoaded else { return allowed.map { GeminiModelOption(name: $0) } }
         let preferred = allowed.compactMap { name in availableGeminiModels.first { $0.name == name } }
-        return preferred + availableGeminiModels.filter { $0.capability == capability && !allowed.contains($0.name) }
+        return preferred + availableGeminiModels.filter {
+            $0.capability == capability && !allowed.contains($0.name) && !VertexModelPolicy.isRollingAlias($0.name)
+        }
     }
 
     private func chooseAvailableGeminiModels() {

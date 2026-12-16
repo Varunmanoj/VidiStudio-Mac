@@ -27,6 +27,12 @@ struct ProjectHistoryReader {
             let manifest = folder.appendingPathComponent("project.json")
             let before = try Data(contentsOf: manifest)
             guard let project = StudioModel.loadProject(at: folder) else { fatalError("Unreadable project \(files + 1)") }
+            let info = ProjectVideoInformation(project: project)
+            precondition([info.frameRate, info.resolution, info.videoCodec, info.videoBitRate, info.color, info.audio, info.container]
+                .allSatisfy { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }, "Missing media label or fallback")
+            if project.width > 0 && project.height > 0 {
+                precondition(info.resolution == "\(project.width) × \(project.height)", "Original resolution")
+            }
             let filters = project.projectFilterAIProviders
             let cards = project.overviewProcessing
             precondition(cards.filter { !$0.label.hasSuffix(" timing") }.map(\.label) ==

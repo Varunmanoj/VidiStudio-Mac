@@ -1441,26 +1441,11 @@ struct ProcessingInspector: View {
                                     .accessibilityElement(children: .ignore)
                                     .accessibilityLabel("Engine: \(NarrationVoiceFormatting.engineDisplayName(studio.projectSpeech.currentNarrationEngine)), Language: \(studio.projectSpeech.currentNarrationLanguage), Voice: \(NarrationVoiceFormatting.voiceDisplayName(studio.currentNarrationVoiceLabel))")
                                     if ["descriptions", "ad-transcript"].contains(editorActions.activeSection) {
-                                    if studio.projectSpeech.ttsMode == "gemini" {
-                                        if !studio.settings.hasPersonalGeminiKey {
-                                            HStack(spacing: 6) {
-                                                Image(systemName: "key.slash.fill")
-                                                    .foregroundStyle(.orange)
-                                                    .font(.caption)
-                                                Text("Gemini API key required for Gemini TTS narration.")
-                                                    .font(.caption)
-                                                    .foregroundStyle(.secondary)
-                                            }
-                                        } else if studio.isApiKeyInvalid {
-                                            HStack(spacing: 6) {
-                                                Image(systemName: "exclamationmark.octagon.fill")
-                                                    .foregroundStyle(.red)
-                                                    .font(.caption)
-                                                Text("Gemini API key is invalid — update in Settings > AI for Gemini TTS narration.")
-                                                    .font(.caption)
-                                                    .foregroundStyle(.secondary)
-                                            }
-                                        }
+                                    if ["openai", "gemini"].contains(studio.projectSpeech.ttsMode), !studio.narrationReady {
+                                        let provider = studio.projectSpeech.ttsMode == "openai" ? "OpenAI" : "Gemini"
+                                        Label("Check \(provider) in Settings > AI.", systemImage: "key.slash.fill")
+                                            .font(.caption)
+                                            .foregroundStyle(.secondary)
                                     }
                                     if studio.isSynthesizingNarration {
                                         HStack(spacing: 6) {
@@ -1595,6 +1580,16 @@ private struct AnalysisVideoStatusView: View {
     @Bindable var studio: StudioModel
     let project: StudioProject
 
+    private func fileAction(_ title: String, symbol: String, command: String) -> some View {
+        Button(title, systemImage: symbol) {
+            guard !studio.busy, studio.canAnalyzeSelectedVideo,
+                  studio.selected?.id == project.id, studio.settings.usesGeminiVideo(project) else { return }
+            studio.execute(command, project: project)
+        }
+        .requiresInternet(.gemini)
+        .disabled(studio.busy || !studio.canAnalyzeSelectedVideo)
+    }
+
     var body: some View {
         InspectorSection("Gemini Video Analysis Availability") {
             SwiftUI.TimelineView(.periodic(from: .now, by: 1)) { context in
@@ -1633,25 +1628,21 @@ private struct AnalysisVideoStatusView: View {
                     Spacer(minLength: 8)
 
                     if !ready && !processing && !previouslyPrepared && preparation == nil {
-                        Button("Prepare Video for Analysis", systemImage: "arrow.up.circle") {
-                            studio.execute("prepare-analysis-video", project: project)
-                        }
+                        let action = fileAction("Prepare Video for Analysis", symbol: "arrow.up.circle", command: "prepare-analysis-video")
+                        action
+                        .contextMenu { action }
                         .labelStyle(.iconOnly)
-                        .help(!studio.hasApiKey ? "Enter your Gemini API key in Settings > AI to prepare video for analysis" : studio.isApiKeyInvalid ? "Gemini API key is invalid — enter a valid key in Settings > AI to prepare video for analysis" : "Prepare video for analysis")
-                        .requiresInternet(.gemini)
+                        .help(!studio.verifiedGeminiKey ? "Enter your Gemini API key in Settings > AI to prepare video for analysis" : studio.isApiKeyInvalid ? "Gemini API key is invalid — enter a valid key in Settings > AI to prepare video for analysis" : "Prepare video for analysis")
                         .accessibilityLabel("Prepare video for analysis")
-                        .disabled(studio.busy || !studio.canAnalyzeSelectedVideo)
                     }
 
                     if video != nil {
-                        Button("Refresh Status", systemImage: "arrow.clockwise") {
-                            studio.execute("check-video-availability", project: project)
-                        }
+                        let action = fileAction("Refresh Status", symbol: "arrow.clockwise", command: "check-video-availability")
+                        action
+                        .contextMenu { action }
                         .labelStyle(.iconOnly)
-                        .help(!studio.hasApiKey ? "Enter your Gemini API key in Settings > AI to check video analysis status" : studio.isApiKeyInvalid ? "Gemini API key is invalid — enter a valid key in Settings > AI to check video analysis status" : "Refresh video analysis status")
-                        .requiresInternet(.gemini)
+                        .help(!studio.verifiedGeminiKey ? "Enter your Gemini API key in Settings > AI to check video analysis status" : studio.isApiKeyInvalid ? "Gemini API key is invalid — enter a valid key in Settings > AI to check video analysis status" : "Refresh video analysis status")
                         .accessibilityLabel("Refresh video analysis status")
-                        .disabled(studio.busy || !studio.canAnalyzeSelectedVideo)
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -2472,13 +2463,16 @@ struct ProjectEditor: View {
                     .labelStyle(.iconOnly)
                     .help("View video full screen; press Escape to return")
                     if tab == "descriptions" || tab == "ad-transcript" {
-                        Button("Read Frame Text", systemImage: "text.viewfinder") {
+                        let readFrame = Button("Read Frame Text", systemImage: "text.viewfinder") {
+                            guard !studio.busy, studio.readyForAI("capture-frame", project: project) else { return }
                             readCurrentFrameText()
                         }
-                        .labelStyle(.iconOnly)
-                        .help(project.requiresLocalYouTubePlayback ? YouTubeVideo.privateAnalysisMessage : "Extract text from the current video frame")
                         .requiresInternet(OnlineRequirements.services("capture-frame", project: project, settings: studio.settings).first)
                         .disabled(studio.busy || !studio.readyForAI("capture-frame", project: project))
+                        readFrame
+                            .contextMenu { readFrame }
+                            .labelStyle(.iconOnly)
+                            .help(project.requiresLocalYouTubePlayback ? YouTubeVideo.privateAnalysisMessage : "Extract text from the current video frame")
                     }
                     if captionControlsAvailable {
                         Menu {

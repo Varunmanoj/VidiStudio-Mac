@@ -400,6 +400,10 @@ func verifyProviderMatrix() throws {
             text($0, "AXRole") == "AXMenuItem" && get($0, "AXEnabled") as? Bool == true
         }.map(title).filter { !$0.isEmpty }
         guard !choices.isEmpty else { throw TestFailure("Missing Gemini choices for " + id) }
+        guard Set(choices).count == choices.count,
+              choices.allSatisfy({ !$0.contains("gemini-") && !$0.contains("Flash Lite") && !$0.contains("Latest") }) else {
+            throw TestFailure("Duplicated or internal Gemini model labels for " + id)
+        }
         print("Gemini choices", id, choices)
         return choices
     }
@@ -468,6 +472,14 @@ func verifyProviderMatrix() throws {
         check.waitUntilExit()
         guard check.terminationStatus == 0 else { throw TestFailure("Editor \(style) width \(width)") }
         print("Verified five editor tabs", style, Int(width))
+    }
+    if args.contains("--all-models") {
+        try section("AI")
+        let tasks = ["transcript", "local_video", "summary", "audio_descriptions", "screen_text", "text_rewrite",
+                     "tts_audio", "youtube_transcript", "youtube_imported_transcript", "youtube_imported_audio",
+                     "youtube_summary", "youtube_audio_descriptions", "youtube_screen_text", "youtube_text_rewrite", "youtube_tts_audio"]
+        for id in tasks { _ = try geminiChoices(id) }
+        return
     }
     if args.contains("--launch-catalog") {
         // Opt-in with two real saved keys. Do not press a reload button or read a password.
@@ -566,6 +578,11 @@ func verifyProviderMatrix() throws {
                         guard videos == descriptions, Set(videos).isDisjoint(with: narration) else {
                             throw TestFailure("Inconsistent Gemini choices across tasks")
                         }
+                    }
+                    let provider = try field("local-ai-provider")
+                    let firstOverride = try field("local-provider-transcript")
+                    guard dimensions(provider).midY < dimensions(firstOverride).midY else {
+                        throw TestFailure("Default provider must appear before the task overrides")
                     }
                     var allowed = ["Gemini": gemini, "OpenAI": openAI]
                     try checkMenu("local-ai-provider", expected: ["Gemini", "OpenAI"], enabled: allowed)
