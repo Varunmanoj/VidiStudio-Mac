@@ -288,7 +288,7 @@ struct GeminiAPISettingsView: View {
         }
         Section {
             DisclosureGroup("Advanced", isExpanded: $advancedExpanded) {
-                TextField("API version", text: $studio.settings.apiVersion)
+                LabeledContent("API version", value: studio.settings.apiVersion)
                     .accessibilityIdentifier("gemini-api-version")
                 Picker("Video processing", selection: $studio.settings.videoProcessing) {
                     Text("Agentic").tag("agentic")
