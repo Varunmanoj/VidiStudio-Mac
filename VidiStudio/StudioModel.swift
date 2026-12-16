@@ -2021,14 +2021,18 @@ final class StudioModel {
     }
     var narrationMenuSignature: String { "\(projectSpeech.ttsMode)|\(settings.elevenlabsKeyStatus)|\(settings.elevenlabsCredentialRevision)|\(settings.sarvamKeyStatus)|\(settings.sarvamCredentialRevision)|\(narrationReady)" }
     var narrationReady: Bool { speechReady(projectSpeech) }
+    func canSelectNarrationEngine(_ engine: String) -> Bool {
+        canSelectProvider(engine, task: "tts_audio") &&
+            OnlineRequirements.narrationAvailable(engine, canReach: ConnectivityService.shared.available)
+    }
     func speechReady(_ settings: StudioSettings) -> Bool {
+        guard OnlineRequirements.narrationAvailable(settings.currentNarrationEngine, canReach: ConnectivityService.shared.available) else { return false }
         if settings.ttsMode == "openai" {
             return openAIReady && settings.openAIChoices("tts_audio").contains(settings.openAISpeechModel)
                 && OpenAICatalog.bundled?.voices.contains(settings.openAIVoice) == true
-                && ConnectivityService.shared.available(.openai)
         }
-        if settings.ttsMode == "elevenlabs" { return !settings.elevenlabsApiKey.isEmpty && settings.elevenlabsKeyStatus != "invalid" && !(settings.elevenlabsSpeech?.voice.isEmpty ?? true) && ConnectivityService.shared.available(.elevenlabs) }
-        if settings.ttsMode == "sarvam" { return settings.hasSarvamApiKey && settings.sarvamKeyStatus != "invalid" && ConnectivityService.shared.available(.sarvam) }
+        if settings.ttsMode == "elevenlabs" { return !settings.elevenlabsApiKey.isEmpty && settings.elevenlabsKeyStatus != "invalid" && !(settings.elevenlabsSpeech?.voice.isEmpty ?? true) }
+        if settings.ttsMode == "sarvam" { return settings.hasSarvamApiKey && settings.sarvamKeyStatus != "invalid" }
         return settings.ttsMode != "gemini" || canUsePersonalGeminiNarration
     }
     var currentNarrationVoice: String { projectSpeech.currentNarrationVoice }

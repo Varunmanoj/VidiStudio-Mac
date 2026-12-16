@@ -209,12 +209,12 @@ struct ADOverviewView: View {
                                     : "Create narration audio for all Audio Description segments"))
                                 .requiresInternet(studio.projectSpeech.narrationService)
                                 .disabled(narrationControlsDisabled || !shortcuts.canRun("synthesize-tts"))
-                            Button("Generate Missing or Changed AD Audio") { studio.execute("synthesize-tts", extra: ["--changed"]) }
+                            Button("Generate Missing or Changed AD Audio") { shortcuts.run("synthesize-changed") }
                                 .help(studio.projectSpeech.ttsMode == "gemini" && !studio.settings.hasPersonalGeminiKey
                                     ? "Enter your Gemini API key in Settings > AI to synthesize narration with Gemini TTS"
                                     : "Generate missing narration and regenerate descriptions with text, timing, or generation issues")
                                 .requiresInternet(studio.projectSpeech.narrationService)
-                                .disabled(narrationControlsDisabled || !project.canGenerateMissingOrChangedAudio)
+                                .disabled(narrationControlsDisabled || !shortcuts.canRun("synthesize-changed"))
                         }
                         HStack {
                             Button("Review Narration Issues") {

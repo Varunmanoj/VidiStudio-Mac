@@ -258,7 +258,7 @@ struct SettingsView: View {
                     ProviderChoice(title: "Video source", id: "narration-source", value: $studio.voiceSettingsSource,
                                    options: [("local", "Local video"), ("youtube", "YouTube video")], icon: "film")
                     let speechEngine = Binding<String>(get: { studio.voiceSettings.ttsMode }, set: { engine in
-                        guard studio.canSelectProvider(engine, task: "tts_audio"),
+                        guard studio.canSelectNarrationEngine(engine),
                               engine != studio.voiceSettings.ttsMode else { return }
                         studio.voiceSettings.ttsMode = engine
                         ConnectivityService.shared.warnVoiceSelection(studio.voiceSettings.narrationService)
@@ -267,11 +267,13 @@ struct SettingsView: View {
                         Label("Apple Voices", systemImage: "speaker.wave.2").tag("system")
                         Label("Piper Voices", systemImage: "waveform.circle").tag("piper")
                         Label("Gemini Voices", systemImage: "sparkle").tag("gemini")
-                            .selectionDisabled(!studio.canSelectProvider("gemini", task: "tts_audio"))
+                            .selectionDisabled(!studio.canSelectNarrationEngine("gemini"))
                         Label("OpenAI Voices", systemImage: "circle.circle").tag("openai")
-                            .selectionDisabled(!studio.canSelectProvider("openai", task: "tts_audio"))
+                            .selectionDisabled(!studio.canSelectNarrationEngine("openai"))
                         Label("Sarvam Voices", systemImage: "waveform").tag("sarvam")
+                            .selectionDisabled(!studio.canSelectNarrationEngine("sarvam"))
                         Label("ElevenLabs Voices", systemImage:"waveform").tag("elevenlabs")
+                            .selectionDisabled(!studio.canSelectNarrationEngine("elevenlabs"))
                     }
                     .accessibilityIdentifier("narration-engine")
                     .contextMenu {
@@ -280,7 +282,7 @@ struct SettingsView: View {
                                  ("openai", "OpenAI Voices", "circle.circle"), ("sarvam", "Sarvam Voices", "waveform"), ("elevenlabs", "ElevenLabs Voices", "waveform")], id: \.0) { option in
                             Toggle(option.1, systemImage: option.2, isOn: Binding(get: { studio.voiceSettings.ttsMode == option.0 },
                                 set: { if $0 { speechEngine.wrappedValue = option.0 } }))
-                            .disabled(!studio.canSelectProvider(option.0, task: "tts_audio"))
+                            .disabled(!studio.canSelectNarrationEngine(option.0))
                         }
                     }
                     Picker("Narration during playback", selection: $studio.voiceSettings.narrationPlayback) {

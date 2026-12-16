@@ -37,6 +37,18 @@ enum OnlineRequirements {
     static let videoAICommands: Set<String> = ["analyze", "regenerate-all", "analyze-video", "transcribe", "generate-summary",
         "generate-ad-cues", "reanalyze-segment", "reanalyze-transcript-segment"]
     static let privateYouTubeAnalysisCommands = videoAICommands.union(["capture-frame", "prepare-analysis-video", "check-video-availability"])
+    static func narrationService(_ engine: String) -> OnlineService? {
+        switch engine {
+        case "gemini": .gemini
+        case "openai": .openai
+        case "sarvam": .sarvam
+        case "elevenlabs": .elevenlabs
+        default: nil
+        }
+    }
+    static func narrationAvailable(_ engine: String, canReach: (OnlineService) -> Bool) -> Bool {
+        narrationService(engine).map(canReach) ?? true
+    }
     static let narrationCommands: Set<String> = ["synthesize-tts", "synthesize-speech", "preview-tts", "synthesize-changed"]
     static func requiresAIConnection(_ command: String, usesGeminiNarration: Bool) -> Bool {
         if narrationCommands.contains(command) { return usesGeminiNarration }

@@ -108,7 +108,7 @@ final class EditorShortcutActions {
             return !playerUnavailable && (!drivesYouTubePlayer || ConnectivityService.shared.available(.youtube))
         case "segment-one-reanalyze": return aiReady(kind == "transcript" ? "reanalyze-transcript-segment" : "reanalyze-segment") && !privateYouTubeProject
         case "segment-one-rewrite": return aiReady("rewrite-cue")
-        case "segment-one-synthesize": return (!ttsUsesGemini || geminiNarrationReady) && (!ttsUsesSarvam || sarvamReady)
+        case "segment-one-synthesize": return narrationReady
         case "segment-one-preview": return audioReady || isPreviewing
         case "segment-one-preview-stop": return isPreviewing
         case "segment-one-delete-audio": return hasAudio
@@ -156,10 +156,7 @@ final class EditorShortcutActions {
     var vertexEnabled = false
     var youtubeProject = false
     @ObservationIgnored var youtubeHandler: ((String) -> Void)?
-    var geminiNarrationReady = false
-    var ttsUsesGemini = false
-    var ttsUsesSarvam = false
-    var sarvamReady = false
+    var narrationReady = false
     var isSynthesizingNarration = false
     var narratingSegmentIndex: Int? = nil
     var narratingTotalCount = 0
@@ -409,14 +406,8 @@ final class EditorShortcutActions {
         case "prepare-video": return !youtubeProject || ConnectivityService.shared.available(.youtube)
         case "analyze", "transcribe", "generate-summary": return aiReady(action) && !privateYouTubeProject
         case "generate-ad-cues": return aiReady(action) && !privateYouTubeProject && canGenerateDescriptions
-        case "synthesize-tts":
-            if ttsUsesGemini && !geminiNarrationReady { return false }
-            if ttsUsesSarvam && !sarvamReady { return false }
-            return descriptionCount > 0
-        case "synthesize-changed":
-            if ttsUsesGemini && !geminiNarrationReady { return false }
-            if ttsUsesSarvam && !sarvamReady { return false }
-            return hasNarrationAudio && hasChangedNarration
+        case "synthesize-tts": return narrationReady && descriptionCount > 0
+        case "synthesize-changed": return narrationReady && hasNarrationAudio && hasChangedNarration
         case "review-narration-issues", "review-narration-voices": return true
         case "delete-transcript": return hasGeneratedTranscript
         case "delete-summary": return hasGeneratedSummary

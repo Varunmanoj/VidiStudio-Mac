@@ -76,15 +76,7 @@ extension StudioSettings {
     var isGeminiNarration: Bool { currentNarrationEngine == "gemini" }
     var usesCloudNarration: Bool { ["gemini", "openai", "sarvam", "elevenlabs"].contains(ttsMode) }
     var elevenlabsApiKey: String { KeychainStore.elevenlabs.read() ?? "" }
-    var narrationService: OnlineService? {
-        switch currentNarrationEngine {
-        case "elevenlabs": .elevenlabs
-        case "sarvam": .sarvam
-        case "gemini": .gemini
-        case "openai": .openai
-        default: nil
-        }
-    }
+    var narrationService: OnlineService? { OnlineRequirements.narrationService(currentNarrationEngine) }
     var sarvamApiKey: String { get { KeychainStore.sarvam.read() ?? "" } set { _ = KeychainStore.sarvam.write(newValue) } }
     var hasSarvamApiKey: Bool { !sarvamApiKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
     var initialSummarySpeech: LocalSummarySpeech {

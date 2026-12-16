@@ -124,6 +124,18 @@ import AppKit
             precondition(!warning.shouldWarn(nil, state: .available))
             precondition(warning.shouldWarn(provider, state: .offline))
         }
+        for (engine, service) in [("gemini", OnlineService.gemini), ("openai", .openai), ("sarvam", .sarvam), ("elevenlabs", .elevenlabs)] {
+            precondition(OnlineRequirements.narrationService(engine) == service)
+            for state in [ConnectionState.checking, .offline, .unreachable, .available, .offline, .available] {
+                precondition(OnlineRequirements.narrationAvailable(engine, canReach: { candidate in
+                    candidate == service && state == .available
+                }) == (state == .available))
+                precondition(!OnlineRequirements.narrationAvailable(engine, canReach: { $0 != service }))
+                for local in ["system", "piper"] {
+                    precondition(OnlineRequirements.narrationAvailable(local, canReach: { _ in false }))
+                }
+            }
+        }
         // Sample commands can replay cached audio offline; failures present the warning at their UI owner.
         precondition(needs("preview-sarvam-sample").isEmpty)
         connection.routeChanged(true)

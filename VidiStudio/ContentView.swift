@@ -3048,9 +3048,11 @@ struct ProjectEditor: View {
 
     private var bulkNarrationUnavailableReason: String? {
         if selectedDescriptionIDs.isEmpty { return "Select one or more descriptions." }
+        if let service = studio.projectSpeech.narrationService, let reason = ConnectivityService.shared.reason(service) {
+            return reason
+        }
         if studio.projectSpeech.ttsMode == "openai" && !studio.narrationReady {
             if !studio.openAIReady { return "Verify your OpenAI API key in Settings > AI." }
-            if !ConnectivityService.shared.available(.openai) { return "OpenAI is offline." }
             return "Choose an available OpenAI model and voice in Settings > Narration."
         }
         if studio.projectSpeech.ttsMode == "gemini" && !studio.settings.hasPersonalGeminiKey {
@@ -4069,11 +4071,8 @@ struct ProjectEditor: View {
         shortcutActions.aiCommands = Set(OnlineRequirements.geminiCommands.filter { studio.readyForAI($0, project: project) })
         shortcutActions.hasApiKey = studio.hasApiKey
         shortcutActions.apiKeyVerified = studio.isApiKeyInvalid ? false : nil
-        shortcutActions.geminiNarrationReady = studio.canUseGeminiNarration
         shortcutActions.aiProcessingBlocked = studio.isAIProcessingBlocked
-        shortcutActions.ttsUsesGemini = studio.projectSpeech.isGeminiNarration
-        shortcutActions.ttsUsesSarvam = ["sarvam","elevenlabs","openai"].contains(studio.projectSpeech.ttsMode)
-        shortcutActions.sarvamReady = studio.narrationReady
+        shortcutActions.narrationReady = studio.narrationReady
         shortcutActions.hasGeneratedThumbnails = !project.thumbnails.isEmpty
         shortcutActions.isSynthesizingNarration = studio.isSynthesizingNarration
         shortcutActions.narratingSegmentIndex = studio.narratingSegmentIndex

@@ -15,6 +15,7 @@ struct NarrationControlsHarness {
         let actions = EditorShortcutActions()
         actions.activeSection = "descriptions"
         actions.available = true
+        actions.narrationReady = true
         actions.handler = { _ in }
         actions.descriptionCount = project.cues.count
         func sync() {
@@ -43,17 +44,13 @@ struct NarrationControlsHarness {
         project.cues[0].text = "Changed after narration"
         sync()
         precondition(actions.canRun("synthesize-changed"))
-        actions.ttsUsesGemini = true
-        precondition(!actions.canRun("synthesize-tts") && !actions.canRun("synthesize-changed"))
-        actions.geminiNarrationReady = true
-        precondition(actions.canRun("synthesize-tts") && actions.canRun("synthesize-changed"))
-        actions.geminiNarrationReady = false
-        precondition(!actions.canRun("synthesize-tts") && !actions.canRun("synthesize-changed"))
-        actions.ttsUsesGemini = false
-        actions.ttsUsesSarvam = true // shared readiness guard for the other online voices, including OpenAI
-        precondition(!actions.canRun("synthesize-tts") && !actions.canRun("synthesize-changed"))
-        actions.sarvamReady = true
-        precondition(actions.canRun("synthesize-tts") && actions.canRun("synthesize-changed"))
+        for ready in [false, true, false, true] {
+            actions.narrationReady = ready
+            precondition(actions.canRun("synthesize-tts") == ready)
+            precondition(actions.canRun("synthesize-changed") == ready)
+            precondition(actions.canRunRowCommand("segment-one-synthesize", kind: "descriptions", hasAudio: true, audioReady: true) == ready)
+            precondition(actions.canRunRowCommand("segment-one-preview", kind: "descriptions", hasAudio: true, audioReady: true))
+        }
         actions.available = false
         precondition(!actions.canRun("synthesize-tts") && !actions.canRun("synthesize-changed"))
         for mode in ["gemini", "openai", "sarvam", "elevenlabs"] {
