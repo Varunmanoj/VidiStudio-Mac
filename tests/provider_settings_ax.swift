@@ -480,6 +480,48 @@ func verifyProviderMatrix() throws {
         try checkMenu("youtube-output-language", expected: labels(languages))
         return
     }
+    if args.contains("--empty-projects") {
+        let initialSize = dimensions(window).size
+        let initialTheme = text(try appearance(), "AXValue")
+        do {
+            for theme in ["Light", "Dark"] {
+                try setAppearance(theme)
+                for page in ["Appearance", "Projects", "Narration", "AI", "Storage", "Help", "About"] {
+                    try section(page)
+                    let heading = try field("settings-page-title")
+                    guard name(heading) == page, dimensions(heading).height > 0 else {
+                        throw TestFailure("Settings must show the selected page heading: " + page + " in " + theme)
+                    }
+                }
+                print("PASS: Settings page headings", theme)
+                for width in [initialSize.width, min(initialSize.width, 740)] {
+                    resize(CGSize(width: width, height: initialSize.height))
+                    try section("Projects")
+                    guard name(try field("settings-page-title")) == "Projects" else {
+                        throw TestFailure("Projects lost its accessible page heading.")
+                    }
+                    let card = dimensions(try field("settings-no-open-projects-card"))
+                    let title = dimensions(try field("settings-no-open-projects-title"))
+                    let message = dimensions(try field("settings-no-open-projects-message"))
+                    guard card.width >= 140, title.width > 0, message.width > 0,
+                          card.insetBy(dx: -1, dy: -1).contains(title),
+                          card.insetBy(dx: -1, dy: -1).contains(message),
+                          abs(title.midX - card.midX) <= 1, abs(message.midX - card.midX) <= 1 else {
+                        throw TestFailure("No Open Projects must be centered in its card. Card: \(card), title: \(title), message: \(message)")
+                    }
+                    print("PASS: centered No Open Projects", theme, Int(dimensions(window).width))
+                }
+            }
+        } catch {
+            resize(initialSize)
+            try? setAppearance(initialTheme)
+            throw error
+        }
+        resize(initialSize)
+        try setAppearance(initialTheme)
+        try section("Projects")
+        return
+    }
     func geminiChoices(_ id: String) throws -> [String] {
         let picker = try field("gemini-model-" + id)
         try scroll(picker, id, focus: true)
@@ -718,7 +760,7 @@ func verifyProviderMatrix() throws {
     try section("AI")
     print("PASS: restored original appearance and size")
 }
-if args.contains("--matrix") || args.contains("--language-settings") {
+if args.contains("--matrix") || args.contains("--language-settings") || args.contains("--empty-projects") {
     do { try verifyProviderMatrix() } catch { fail(String(describing: error)) }
     exit(0)
 }

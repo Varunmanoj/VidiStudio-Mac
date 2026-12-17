@@ -1,3 +1,11 @@
+## 2026-12-17 — 1.0.532 Settings heading icons and empty Projects alignment
+
+The Settings detail heading uses the same icon as the selected sidebar row. The No Open Projects icon and text center across the full card. The message wraps at compact widths and the icons are decorative in the screen-reader tree.
+
+- The 127 focused desktop parity and menu tests passed. The installed Mac accessibility test verified all public page headings in Light and Dark and measured the centered empty card at 980 and 800 points in both modes. The test restored the original appearance and window size.
+- Signed 1.0.532 (532) installed and launched. Share, Safari and Finder extensions matched the app version and build, passed signing continuity on team LLVWNNUV26, and appeared as the current registered extensions. Spotlight returned only /Applications/VidiStudio.app.
+- The website guide update builds and passes local desktop and compact navigation and layout checks. It remains on the feature branch.
+
 ## 2026-12-17 — 1.0.531 direct Project Language setting
 
 Project Settings puts the editable Project Language dropdown immediately below Video analysis provider in AI Processing. Both the dropdown and its checked menu use the effective video provider choices and retain the current language. Saved Results has a separate result label editing action. The editor keeps its existing viewing language controls.

@@ -200,17 +200,21 @@ struct SettingsView: View {
         )
     }
 
+    private func settingsSectionLabel(_ item: String) -> some View {
+        Label {
+            Text(item == "Gemini" ? "AI" : item)
+        } icon: {
+            Image(systemName: sectionIcons[item] ?? "gearshape")
+                .frame(width: 20, height: 20)
+                .accessibilityHidden(true)
+        }
+        .labelStyle(.titleAndIcon)
+    }
+
     var body: some View {
         NavigationSplitView {
             List(sections, id: \.self, selection: sidebarSelection) { item in
-                Label {
-                    Text(item == "Gemini" ? "AI" : item)
-                } icon: {
-                    Image(systemName: sectionIcons[item] ?? "gearshape")
-                        .frame(width: 20, height: 20)
-                        .accessibilityHidden(true)
-                }
-                    .labelStyle(.titleAndIcon)
+                settingsSectionLabel(item)
                     .padding(.vertical, 2)
                     .help(item == "Gemini" ? "AI" : item)
                     .tag(item)
@@ -221,7 +225,11 @@ struct SettingsView: View {
                 .navigationSplitViewColumnWidth(min: 210, ideal: 240, max: 300)
         } detail: {
         Form {
-            Text(section == "Gemini" ? "AI" : section).font(.title2.bold()).accessibilityAddTraits(.isHeader).accessibilityHeading(.h1)
+            settingsSectionLabel(section)
+                .font(.title2.bold())
+                .accessibilityAddTraits(.isHeader)
+                .accessibilityHeading(.h1)
+                .accessibilityIdentifier("settings-page-title")
             if studio.aiServiceIssue != nil && (section != "Gemini" || studio.settings.aiProvider != "vertex") {
                 AIServiceIssueBanner(studio: studio)
             }
@@ -231,7 +239,23 @@ struct SettingsView: View {
             if section == "Projects" {
                 if settingsProjects.isEmpty {
                     Section {
-                        ContentUnavailableView("No Open Projects", systemImage: "rectangle.stack", description: Text("Open a project to manage its project-specific playback settings."))
+                        VStack(spacing: 10) {
+                            Image(systemName: "rectangle.stack")
+                                .font(.system(size: 36))
+                                .foregroundStyle(.tertiary)
+                                .accessibilityHidden(true)
+                            Text("No Open Projects")
+                                .font(.headline)
+                                .accessibilityIdentifier("settings-no-open-projects-title")
+                            Text("Open a project to manage its project-specific playback settings.")
+                                .foregroundStyle(.secondary)
+                                .accessibilityIdentifier("settings-no-open-projects-message")
+                        }
+                        .multilineTextAlignment(.center)
+                        .padding(.vertical, 24)
+                        .frame(maxWidth: .infinity, alignment: .center)
+                        .accessibilityElement(children: .contain)
+                        .accessibilityIdentifier("settings-no-open-projects-card")
                     } header: { Text("Open projects").accessibilityAddTraits(.isHeader).accessibilityHeading(.h2) }
                 } else {
                     Section {
