@@ -208,7 +208,7 @@ struct ProjectBrowserPage: View {
                                 .lineLimit(2)
                         }
                         .accessibilityElement(children: .ignore)
-                        .accessibilityLabel("Project name: \(project.name), source: \(project.sourceTitle)")
+                        .accessibilityLabel(project.accessibleProjectName)
                     }
                     .width(min: 190, ideal: 280)
                     TableColumn("Status") { project in

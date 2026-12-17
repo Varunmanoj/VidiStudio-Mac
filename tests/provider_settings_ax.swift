@@ -39,6 +39,10 @@ func title(_ e: AXUIElement) -> String {
 }
 func fail(_ reason: String) -> Never { print(reason); exit(1) }
 
+func sameNameProjectSources(_ name: String) -> [String] {
+    ["\(name), Local video", "\(name), YouTube video"]
+}
+
 let args = Array(CommandLine.arguments.dropFirst())
 guard AXIsProcessTrusted() else { fail("Accessibility permission unavailable") }
 guard let running = NSWorkspace.shared.runningApplications.first(where: {
@@ -308,6 +312,46 @@ if args.contains("--commands") {
     exit(0)
 }
 
+if let option = args.firstIndex(of: "--gallery-project-sources"), args.indices.contains(option + 1) {
+    let expected = sameNameProjectSources(args[option + 1])
+    _ = running.activate(options: [])
+    guard let gallery = find({ (get(app, "AXWindows") as? [AXUIElement])?.first {
+        text($0, "AXIdentifier") == "studio" || title($0).contains("All Projects")
+    } }) else { fail("Open All Projects to verify source announcements.") }
+    perform(gallery, "AXRaise")
+    _ = AXUIElementSetAttributeValue(gallery, "AXMain" as CFString, kCFBooleanTrue)
+    func isTable() -> Bool {
+        tree(gallery).contains { text($0, "AXRole") == "AXTable" }
+    }
+    let startedInTable = isTable()
+    func changeLayout(table: Bool) {
+        let key: CGKeyCode = table ? 18 : 19
+        for down in [true, false] {
+            let event = CGEvent(keyboardEventSource: nil, virtualKey: key, keyDown: down)
+            event?.flags = [.maskCommand, .maskAlternate]
+            event?.postToPid(running.processIdentifier)
+        }
+    }
+    var failedLayout: String?
+    for table in [false, true] {
+        if isTable() != table { changeLayout(table: table) }
+        guard find({
+            guard isTable() == table else { return nil }
+            let labels = tree(gallery).map(title)
+            return expected.allSatisfy { name in
+                labels.contains { table ? $0 == name : $0.hasPrefix(name + ", duration ") }
+            } ? gallery : nil
+        }) != nil else {
+            failedLayout = table ? "list" : "grid"
+            break
+        }
+    }
+    if isTable() != startedInTable { changeLayout(table: startedInTable) }
+    if let failedLayout { fail("All Projects \(failedLayout) lacked the local and YouTube accessible names.") }
+    print("PASS: Both gallery layouts expose the local and YouTube sources of same-name projects.")
+    exit(0)
+}
+
 if !args.contains("--inspect") {
     _ = running.activate(options: [])
     if settings() == nil {
@@ -480,6 +524,21 @@ func verifyProviderMatrix() throws {
         try checkMenu("youtube-output-language", expected: labels(languages))
         return
     }
+    if let option = args.firstIndex(of: "--project-picker-sources"), args.indices.contains(option + 1) {
+        let expected = Set(sameNameProjectSources(args[option + 1]))
+        try section("Projects")
+        let picker = try field("settings-project-choice")
+        AXUIElementSetMessagingTimeout(picker, 0.5)
+        perform(picker, "AXPress")
+        defer { cancelMenu() }
+        guard find({
+            menus().first { menu in expected.isSubset(of: Set(children(menu).map(title))) }
+        }) != nil else {
+            throw TestFailure("Project settings for must expose both the local and YouTube project sources.")
+        }
+        print("PASS: Project Settings exposes distinct source names for same-name choices.")
+        return
+    }
     if let option = args.firstIndex(of: "--open-listed-project"), args.indices.contains(option + 1) {
         let projectName = args[option + 1]
         try section("Projects")
@@ -488,14 +547,16 @@ func verifyProviderMatrix() throws {
         AXUIElementSetMessagingTimeout(button, 0.5)
         perform(button, "AXPress")
         if let duplicate = args.firstIndex(of: "--verify-duplicate-project-name"), args.indices.contains(duplicate + 1) {
-            let name = args[duplicate + 1]
-            guard find({ menus().first { menu in children(menu).filter { title($0) == name }.count >= 2 } }) != nil else {
+            let expected = Set(sameNameProjectSources(args[duplicate + 1]))
+            guard find({ menus().first { menu in expected.isSubset(of: Set(children(menu).map(title))) } }) != nil else {
                 cancelMenu()
-                throw TestFailure("Same-name library projects must be listed by name alone.")
+                throw TestFailure("Same-name library projects must expose their respective sources.")
             }
         }
         guard let choice = find({ menus().flatMap(children).first {
-            title($0) == projectName && get($0, "AXEnabled") as? Bool == true
+            let spokenName = title($0)
+            return ["Local video", "YouTube video", "Cloud Storage video"].contains { spokenName == "\(projectName), \($0)" }
+                && get($0, "AXEnabled") as? Bool == true
         } }) else {
             cancelMenu()
             throw TestFailure("The Settings button did not list the requested project.")
@@ -798,7 +859,7 @@ func verifyProviderMatrix() throws {
     try section("AI")
     print("PASS: restored original appearance and size")
 }
-if args.contains("--matrix") || args.contains("--language-settings") || args.contains("--empty-projects") || args.contains("--open-listed-project") {
+if args.contains("--matrix") || args.contains("--language-settings") || args.contains("--empty-projects") || args.contains("--open-listed-project") || args.contains("--project-picker-sources") {
     do { try verifyProviderMatrix() } catch { fail(String(describing: error)) }
     exit(0)
 }

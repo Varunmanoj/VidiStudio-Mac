@@ -266,8 +266,11 @@ struct SettingsView: View {
                 } else {
                     Section {
                         Picker("Project settings for", selection: $selectedSettingsProjectID) {
-                            ForEach(settingsProjects) { Text($0.name).tag($0.id) }
+                            ForEach(settingsProjects) { project in
+                                Text(project.name).accessibilityLabel(project.accessibleProjectName).tag(project.id)
+                            }
                         }
+                        .accessibilityIdentifier("settings-project-choice")
                     } header: { Text("Project").accessibilityAddTraits(.isHeader).accessibilityHeading(.h2) }
                     if let project = settingsProjects.first(where: { $0.id == selectedSettingsProjectID }) ?? settingsProjects.first {
                         Section {
@@ -544,12 +547,13 @@ struct SettingsView: View {
             }
         } else {
             ForEach(projects) { project in
-                Button(project.name, systemImage: project.isYouTubeURLProject ? "play.rectangle" : "film") {
+                Button(project.name, systemImage: project.sourceIconName) {
                     guard settingsProjects.isEmpty,
                           let opened = studio.prepareProjectForEditor(project, fromGallery: true) else { return }
                     openWindow(id: "project-editor", value: ProjectEditorWindowValue.preferredWindow(
                         opened.id, isPrivate: opened.requiresLocalYouTubePlayback))
                 }
+                .accessibilityLabel(project.accessibleProjectName)
             }
         }
     }

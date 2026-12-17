@@ -1546,14 +1546,20 @@ enum SettingsSectionRequest {
     }
 
     static func requestProject(_ project: StudioProject) {
-        UserDefaults.standard.set(["id": project.id, "name": project.name, "folder": project.folder?.path ?? ""], forKey: defaultsKey + "Project")
+        UserDefaults.standard.set([
+            "id": project.id, "name": project.name, "folder": project.folder?.path ?? "",
+            "sourceTitle": project.sourceTitle
+        ], forKey: defaultsKey + "Project")
         request("Projects")
     }
 
     static func consumeProject() -> OpenProjectReference? {
         guard let value = UserDefaults.standard.dictionary(forKey: defaultsKey + "Project") as? [String: String], let id = value["id"], let name = value["name"] else { return nil }
         UserDefaults.standard.removeObject(forKey: defaultsKey + "Project")
-        return OpenProjectReference(id: id, name: name, folder: value["folder"].flatMap { $0.isEmpty ? nil : URL(fileURLWithPath: $0) })
+        return OpenProjectReference(
+            id: id, name: name, folder: value["folder"].flatMap { $0.isEmpty ? nil : URL(fileURLWithPath: $0) },
+            sourceTitle: value["sourceTitle"]
+        )
     }
 
     /// Returns and clears a pending request, or nil when there is none.
@@ -1680,6 +1686,11 @@ struct OpenProjectReference: Identifiable, Equatable {
     let id: String
     var name: String
     var folder: URL?
+    var sourceTitle: String?
+
+    var accessibleProjectName: String {
+        sourceTitle.map { "\(name), \($0)" } ?? name
+    }
 }
 
 @MainActor @Observable
@@ -1727,14 +1738,16 @@ final class OpenProjectRegistry {
     private var owners: [String: Set<UUID>] = [:]
     private var languageEditors: [UUID: EditorShortcutActions] = [:]
 
-    func open(_ id: String, name: String, folder: URL? = nil, owner: UUID? = nil, actions: EditorShortcutActions? = nil) {
+    func open(_ id: String, name: String, folder: URL? = nil, sourceTitle: String? = nil,
+              owner: UUID? = nil, actions: EditorShortcutActions? = nil) {
         sharedEditorDidOpen(id)
         if let owner { owners[id, default: []].insert(owner); if let actions { languageEditors[owner] = actions } }
         if let index = projects.firstIndex(where: { $0.id == id }) {
             if projects[index].name != name { projects[index].name = name }
             if let folder, projects[index].folder != folder { projects[index].folder = folder }
+            if let sourceTitle, projects[index].sourceTitle != sourceTitle { projects[index].sourceTitle = sourceTitle }
         } else {
-            projects.append(OpenProjectReference(id: id, name: name, folder: folder))
+            projects.append(OpenProjectReference(id: id, name: name, folder: folder, sourceTitle: sourceTitle))
         }
     }
 

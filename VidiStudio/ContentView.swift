@@ -1134,7 +1134,8 @@ struct ProjectEditorWindow: View {
                 } else { studio.showingYouTubeDetails = true }
             }
             refreshFileIssues(for: projectID)
-            openProjects.open(projectID, name: studio.selected?.name ?? "Project", folder: studio.selected?.folder, owner: windowOwner, actions: editorShortcutActions)
+            openProjects.open(projectID, name: studio.selected?.name ?? "Project", folder: studio.selected?.folder,
+                              sourceTitle: studio.selected?.sourceTitle, owner: windowOwner, actions: editorShortcutActions)
         }
         .task(id: studio.selectedID) {
             guard let project = studio.selected, project.isYouTubeURLProject, let id = project.youtubeURL.flatMap(StudioModel.youtubeVideoID) else { youtubeOpeningIssue = nil; return }
@@ -1175,8 +1176,11 @@ struct ProjectEditorWindow: View {
         .onChange(of: appearsActive) { _, active in
             if active { refreshFileIssues(for: studio.selectedID ?? projectID) }
         }
-        .onChange(of: studio.selected?.name) { _, name in
-            if let name, let currentID = studio.selectedID { openProjects.open(currentID, name: name, folder: studio.selected?.folder, owner: windowOwner, actions: editorShortcutActions) }
+        .onChange(of: studio.selected?.accessibleProjectName) { _, _ in
+            if let project = studio.selected {
+                openProjects.open(project.id, name: project.name, folder: project.folder,
+                                  sourceTitle: project.sourceTitle, owner: windowOwner, actions: editorShortcutActions)
+            }
         }
         .onDisappear {
             editorShortcutActions.dismissFileWarning = nil
@@ -1231,7 +1235,8 @@ struct ProjectEditorWindow: View {
         studio.selectedID = target.id
         ProjectOpenHistory.record(target)
         windowProjectID = ProjectEditorWindowValue.replacingProject(in: windowProjectID ?? projectID, with: target.id)
-        openProjects.open(target.id, name: target.name, folder: target.folder, owner: windowOwner, actions: editorShortcutActions)
+        openProjects.open(target.id, name: target.name, folder: target.folder,
+                          sourceTitle: target.sourceTitle, owner: windowOwner, actions: editorShortcutActions)
     }
 
     private func removeProjectFromList(_ project: StudioProject) {

@@ -1,3 +1,9 @@
+## 2026-12-17 — 1.0.536 spoken project sources
+
+Open Project, Project settings for, and the grid and list in All Projects expose the project name followed by its source for screen readers. The labels use Local video, YouTube video or Cloud Storage video. The project name remains the visible label.
+
+The signed 1.0.536 build (536) installed and launched with matching, registered Share, Safari and Finder extensions on team LLVWNNUV26. Spotlight found only /Applications/VidiStudio.app. The installed Open Project accessibility tree showed distinct Local video and YouTube video labels for two same-name entries, and the rendered menu showed only their project names. The Mac locked before the gallery and Project Settings native checks. The regression script type-checked, and the paired menu and layout suites passed all 124 tests. The updated Help passed its build and compact and desktop browser checks on the feature branch.
+
 ## 2026-12-17 — 1.0.535 project names in Settings
 
 Open Project shows library names and source icons in both Settings menus. Projects with the same name remain distinct choices without showing their locations.

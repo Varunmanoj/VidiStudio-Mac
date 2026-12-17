@@ -37,7 +37,7 @@ struct ProjectGridView: View {
                                 Image(systemName: project.sourceIconName)
                                     .foregroundStyle(project.isYouTubeURLProject ? .red : .secondary)
                                     .help(project.sourceTitle)
-                                    .accessibilityLabel(project.sourceTitle)
+                                    .accessibilityHidden(true)
                                 Text("\(NarrationTimeFormat.projectDuration(project.duration)) · \(project.cues.count) descriptions")
                                     .font(.caption).foregroundStyle(.secondary)
                             }
@@ -50,7 +50,7 @@ struct ProjectGridView: View {
                     }
                     .buttonStyle(.plain)
                     .simultaneousGesture(TapGesture(count: 2).onEnded { open(project) })
-                    .accessibilityLabel("\(project.name), \(project.sourceTitle), duration \(NarrationTimeFormat.spokenProjectDuration(project.duration)), \(project.projectBrowserAccessibilityLabel)\(integrity[project.id].flatMap { $0.isHealthy ? nil : ", \($0.accessibilityLabel)" } ?? "")")
+                    .accessibilityLabel("\(project.accessibleProjectName), duration \(NarrationTimeFormat.spokenProjectDuration(project.duration)), \(project.projectBrowserAccessibilityLabel)\(integrity[project.id].flatMap { $0.isHealthy ? nil : ", \($0.accessibilityLabel)" } ?? "")")
                     .accessibilityHint("Double-click to open this project in a new window")
                     .accessibilityAction(named: "Open Project") { open(project) }
                     .accessibilityAddTraits(selection == project.id ? [.isSelected] : [])
