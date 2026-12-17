@@ -776,9 +776,9 @@ def validate(source):
             require(path, marker, 'Settings headings must reuse the sidebar icons')
     for path, markers in (
         ('Mac/SettingsView.swift', ('Menu("Open Project…", systemImage: "folder")', '.contextMenu { listedProjectOptions }',
-                                   'studio.listedProjects', 'studio.prepareProjectForEditor(project, fromGallery: true)')),
+                                   'studio.listedProjects', 'Button(project.name, systemImage:', 'studio.prepareProjectForEditor(project, fromGallery: true)')),
         ('Windows/Views/SettingsDialog.Projects.cs', ('Flyout = BuildOpenProjectMenu(), ContextFlyout = BuildOpenProjectMenu()',
-            'model.ListedProjectsForOpening()', '.OpenGalleryProjectAsync(project, confirmationOwner: this)')),
+            'model.ListedProjectsForOpening()', 'new MenuFlyoutItem { Text = project.Name', '.OpenGalleryProjectAsync(project, confirmationOwner: this)')),
     ):
         for marker in markers:
             require(path, marker, 'Empty Projects must open a listed project through the shared library route')

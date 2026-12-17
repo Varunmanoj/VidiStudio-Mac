@@ -537,7 +537,6 @@ struct SettingsView: View {
     @ViewBuilder
     private var listedProjectOptions: some View {
         let projects = ProjectListSort.name.sorted(studio.listedProjects, lastOpened: [:])
-        let names = Dictionary(grouping: projects, by: \.name)
         if projects.isEmpty {
             Button("Show All Projects", systemImage: "rectangle.stack") {
                 guard settingsProjects.isEmpty, !studio.busy else { return }
@@ -545,9 +544,7 @@ struct SettingsView: View {
             }
         } else {
             ForEach(projects) { project in
-                let label = names[project.name, default: []].count > 1
-                    ? "\(project.name) — \(project.folder?.path ?? project.id)" : project.name
-                Button(label, systemImage: project.isYouTubeURLProject ? "play.rectangle" : "film") {
+                Button(project.name, systemImage: project.isYouTubeURLProject ? "play.rectangle" : "film") {
                     guard settingsProjects.isEmpty,
                           let opened = studio.prepareProjectForEditor(project, fromGallery: true) else { return }
                     openWindow(id: "project-editor", value: ProjectEditorWindowValue.preferredWindow(

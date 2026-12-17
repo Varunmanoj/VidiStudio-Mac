@@ -1,3 +1,9 @@
+## 2026-12-17 — 1.0.535 project names in Settings
+
+Open Project shows library names and source icons in both Settings menus. Projects with the same name remain distinct choices without showing their locations.
+
+The signed 1.0.535 build (535) installed and launched. The Safari, Share and Finder extensions matched the app build and passed signing and registration checks for team LLVWNNUV26. Spotlight found only /Applications/VidiStudio.app. Native tests verified two “Cyber security course” entries whose titles are exactly the project name, then opened the authorized OpenAI test project from the menu. The empty settings card passed in Light and Dark at ordinary and compact sizes. The paired regression suites passed 140 tests.
+
 ## 2026-12-17 — 1.0.534 open an existing project from Settings
 
 The empty Projects card has an Open Project menu and a matching context menu. Both show projects listed in the app. A selection uses the All Projects opening workflow, including project checks and approval for private YouTube projects. With an empty library, the menu offers Show All Projects.

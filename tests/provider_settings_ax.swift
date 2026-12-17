@@ -487,6 +487,13 @@ func verifyProviderMatrix() throws {
         try scroll(button, "Open Project menu", focus: true)
         AXUIElementSetMessagingTimeout(button, 0.5)
         perform(button, "AXPress")
+        if let duplicate = args.firstIndex(of: "--verify-duplicate-project-name"), args.indices.contains(duplicate + 1) {
+            let name = args[duplicate + 1]
+            guard find({ menus().first { menu in children(menu).filter { title($0) == name }.count >= 2 } }) != nil else {
+                cancelMenu()
+                throw TestFailure("Same-name library projects must be listed by name alone.")
+            }
+        }
         guard let choice = find({ menus().flatMap(children).first {
             title($0) == projectName && get($0, "AXEnabled") as? Bool == true
         } }) else {
