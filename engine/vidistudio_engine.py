@@ -1745,8 +1745,7 @@ def synthesize(root,p,segment=None,changed=False,regenerate_all=False,segments=N
             elif cfg.get('ttsMode','system') == 'gemini':
                 gemini_speech(output, c['text'], p)
             elif cfg.get('ttsMode') == 'openai':
-                spoken_text = openai_voice.description_narration_text(c['text'])
-                openai_voice.synthesize(output, spoken_text, cfg, SimpleNamespace(**globals()),
+                openai_voice.synthesize(output, c['text'], cfg, SimpleNamespace(**globals()),
                                         max_duration=c['end'] - c['start'])
             elif sys.platform == 'darwin':
                 raw = output.with_suffix('.aiff')

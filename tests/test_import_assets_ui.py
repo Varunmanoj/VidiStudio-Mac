@@ -40,7 +40,12 @@ class ImportAssetsUI(unittest.TestCase):
         self.assertIn('Button(action.title, systemImage: action.icon)', UI)
         self.assertIn('.labelStyle(.iconOnly)', UI)
         self.assertIn('Label("Add", systemImage: "plus")', UI)
-        self.assertIn('Label("Transcript Overlay: \(captionOverlayTitle)"', UI)
+        self.assertIn(r'Label("Transcript Overlay: \(captionOverlayTitle)"', UI)
+        self.assertIn('Picker("Transcript overlay", selection: $studio.settings.captionDisplayMode)', UI)
+        self.assertIn('.id(studio.settings.captionDisplayMode)', UI)
+        preview = UI.split('private var previewPane: some View {', 1)[1].split('private var editorPane: some View {', 1)[0]
+        self.assertIn('if studio.settings.captionDisplayMode != "off" {\n                        TranscriptCaptionOverlay(', preview)
+        self.assertIn('transaction.disablesAnimations = true', preview)
         self.assertIn('Button("Edit Selected…", systemImage: "square.and.pencil")', UI)
 
     def test_multi_select_has_bulk_origin_and_timing_actions(self):

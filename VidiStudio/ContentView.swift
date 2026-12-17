@@ -2480,17 +2480,15 @@ struct ProjectEditor: View {
                     }
                     if captionControlsAvailable {
                         Menu {
-                            Button("Off", systemImage: studio.settings.captionDisplayMode == "off" ? "checkmark" : "captions.bubble") {
-                                studio.settings.captionDisplayMode = "off"
+                            Picker("Transcript overlay", selection: $studio.settings.captionDisplayMode) {
+                                Label("Off", systemImage: "captions.bubble").tag("off")
+                                Label("Transcript", systemImage: "captions.bubble.fill").tag("transcript")
+                                    .disabled(project.transcript.isEmpty)
+                                Label("AD Transcript", systemImage: "text.quote").tag("ad-transcript")
+                                    .disabled(project.transcript.isEmpty && project.cues.isEmpty)
                             }
-                            Button("Transcript", systemImage: studio.settings.captionDisplayMode == "transcript" ? "checkmark" : "captions.bubble.fill") {
-                                studio.settings.captionDisplayMode = "transcript"
-                            }
-                            .disabled(project.transcript.isEmpty)
-                            Button("AD Transcript", systemImage: studio.settings.captionDisplayMode == "ad-transcript" ? "checkmark" : "text.quote") {
-                                studio.settings.captionDisplayMode = "ad-transcript"
-                            }
-                            .disabled(project.transcript.isEmpty && project.cues.isEmpty)
+                            .pickerStyle(.inline)
+                            .labelsHidden()
                         } label: {
                             Label("Transcript Overlay: \(captionOverlayTitle)", systemImage: captionOverlayIcon)
                                 .labelStyle(.iconOnly)
@@ -2498,6 +2496,8 @@ struct ProjectEditor: View {
                         } primaryAction: {
                             cycleCaptionDisplayMode()
                         }
+                        // AppKit caches the split menu's picker selection across presentations.
+                        .id(studio.settings.captionDisplayMode)
                         .tint(captionOverlayColor)
                         .accessibilityLabel("Transcript overlay: \(captionOverlayTitle)")
                         .accessibilityHint("Activate to cycle the overlay mode, or open the menu to choose Off, Transcript, or AD Transcript")
@@ -3269,11 +3269,19 @@ struct ProjectEditor: View {
                         NativeVideoPlayer(player: playback.player, playback: playback, previewMenu: previewMenu)
                     }
                 }
-                TranscriptCaptionOverlay(
-                    project: project,
-                    playbackTime: playback.time,
-                    settings: studio.settings
-                )
+                Group {
+                    if studio.settings.captionDisplayMode != "off" {
+                        TranscriptCaptionOverlay(
+                            project: project,
+                            playbackTime: playback.time,
+                            settings: studio.settings
+                        )
+                    }
+                }
+                .transaction { transaction in
+                    transaction.animation = nil
+                    transaction.disablesAnimations = true
+                }
             }
             .frame(minWidth: 0, idealWidth: 700, maxWidth: .infinity, minHeight: 120, idealHeight: 340, maxHeight: .infinity)
             .background(.black)

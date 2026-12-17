@@ -1,3 +1,9 @@
+## 2026-12-18 — 1.0.544 Transcript Overlay selection and narration text
+
+The Mac toolbar uses a native picker bound to the current Transcript Overlay setting. Reopen the picker after a mode change to see the correct checkmark. Off removes the overlay layer without an animation and stays selected during playback and seeking. OpenAI receives the saved narration text again, including a leading `Text:` when present.
+
+The signed Apple Silicon build and matching Safari, Share and Finder extensions installed at build 544 under team LLVWNNUV26. The Mac engine suite passed all 62 tests after the narration revert. Native checks in the course project witnessed the selected Off, Transcript, and AD Transcript items, and the text changing while video continued to advance. Text already in the picture stayed visible. The independent browser extension remains 1.0.349.
+
 ## 2026-12-18 — OpenAI integration engine merge checks
 
 The 1.0.543 packaged engine and its bundled media tools passed all 62 Mac engine tests. The earlier four export errors came from the test process using a different FFmpeg on PATH without the ASS and zscale filters. The engine suite now uses the media tools alongside the requested installed engine, or Homebrew ffmpeg-full for source testing. Regenerate All now tests realistic saved records and checks that all earlier files survive. These adjustments change test setup only.
