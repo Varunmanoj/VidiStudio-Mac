@@ -5,14 +5,20 @@ import AVFoundation
 struct OutputLanguage: Identifiable, Hashable {
     let id: String
     let title: String
-    static let options: [OutputLanguage] = {
+    private static let catalog: [String: Any] = {
         let url = Bundle.main.resourceURL?.appendingPathComponent("Engine/_internal/ai-defaults.json")
         let data = url.flatMap { try? Data(contentsOf: $0) }
-        let json = data.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
-        let values = json?["outputLanguageOptions"] as? [String: String] ?? [:]
+        return data.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] } ?? [:]
+    }()
+    private static let openAICodes = Set(catalog["openAIOutputLanguageCodes"] as? [String] ?? [])
+    static let options: [OutputLanguage] = {
+        let values = catalog["outputLanguageOptions"] as? [String: String] ?? [:]
         return [OutputLanguage(id: "auto", title: "Auto")] + values.map { OutputLanguage(id: $0.key, title: $0.value) }
             .sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
     }()
+    static func generationOptions(requiresOpenAI: Bool) -> [OutputLanguage] {
+        requiresOpenAI ? options.filter { $0.id == "auto" || openAICodes.contains($0.id) } : options
+    }
     static func title(_ code: String) -> String { options.first { $0.id == code }?.title ?? code }
     static func projectFilterOptions(_ projects: [StudioProject]) -> [OutputLanguage] {
         let codes = Set(projects.flatMap(\.projectFilterLanguageCodes))
@@ -340,6 +346,7 @@ struct OutputLanguagePicker: View {
     var includesAuto = true
     var includesFollowProject = false
     var options: [OutputLanguage] = OutputLanguage.options
+    var showsChoicesMenu = false
     var body: some View {
         Picker(title, selection: $selection) {
             if includesAll { Text("All Languages").tag("all") }
@@ -347,6 +354,14 @@ struct OutputLanguagePicker: View {
             ForEach(options.filter { includesAuto || $0.id != "auto" }) { option in Text(option.title).tag(option.id) }
         }.pickerStyle(.menu)
             .accessibilityLabel(title)
+            .contextMenu {
+                if showsChoicesMenu {
+                    ForEach(options.filter { includesAuto || $0.id != "auto" }) { option in
+                        Toggle(option.title, systemImage: "globe", isOn: Binding(
+                            get: { selection == option.id }, set: { if $0 { selection = option.id } }))
+                    }
+                }
+            }
     }
 }
 
@@ -449,6 +464,7 @@ struct LanguageResultControls: View {
     var showsCopyControls = true
     var kindsOverride: [String]? = nil
     var editModeToggle: (() -> Void)? = nil
+    var generationOptions: [OutputLanguage]? = nil
     @State private var review: SavedLanguageResult?
     @State private var assigning: SavedLanguageResult?
     @State private var assignment = "auto"
@@ -486,6 +502,14 @@ struct LanguageResultControls: View {
             }.padding(24).frame(width: 480)
         }
     }
+    private var projectLanguageOptions: [OutputLanguage] {
+        if editorActions.segmentEditMode {
+            guard let generationOptions else { return OutputLanguage.options }
+            let choices = Set(generationOptions.map(\.id))
+            return OutputLanguage.options.filter { choices.contains($0.id) || $0.id == project.languageCode }
+        }
+        return OutputLanguage.options.filter { project.availableViewingLanguages.contains($0.id) }
+    }
     @ViewBuilder private var controls: some View {
 
             Picker(editorActions.segmentEditMode ? "Edit Project Language" : "View Project Language", selection: Binding(get: {
@@ -494,10 +518,21 @@ struct LanguageResultControls: View {
                 if !editorActions.segmentEditMode && !project.availableViewingLanguages.contains(project.languageCode) {
                     Text("No saved content selected").tag("unavailable")
                 }
-                ForEach(OutputLanguage.options.filter { editorActions.segmentEditMode || project.availableViewingLanguages.contains($0.id) }) { option in
+                ForEach(projectLanguageOptions) { option in
                     Text(project.viewingLanguageTitle(option.id)).tag(option.id)
                 }
-            }.pickerStyle(.menu).disabled(!editorActions.available || editorActions.hasUnsavedSummaryEdits || (!editorActions.segmentEditMode && project.availableViewingLanguages.isEmpty))
+            }.pickerStyle(.menu)
+                .accessibilityIdentifier(generationOptions == nil ? "editor-project-language" : "settings-project-language")
+                .contextMenu {
+                    if generationOptions != nil {
+                        ForEach(projectLanguageOptions) { option in
+                            Toggle(project.viewingLanguageTitle(option.id), systemImage: "globe", isOn: Binding(
+                                get: { project.languageCode == option.id },
+                                set: { if $0 && project.languageCode != option.id { run("select-language", ["--language", option.id]) } }))
+                        }
+                    }
+                }
+                .disabled(!editorActions.available || editorActions.hasUnsavedSummaryEdits || (!editorActions.segmentEditMode && project.availableViewingLanguages.isEmpty))
 
             if showsCopyControls {
                 Button(editorActions.currentSectionCopyTitle, systemImage: "doc.on.doc") { editorActions.copyCurrentSection() }

@@ -1506,7 +1506,7 @@ struct ProcessingInspector: View {
                                 }
                             }
                         }
-                        if !p.isYouTubeURLProject && studio.settings.aiProvider != "vertex" && studio.settings.usesGeminiVideo(p) {
+                        if studio.settings.showsGeminiVideoTools(p) {
                             AnalysisVideoStatusView(studio: studio, project: p)
                         }
                         InspectorSection("Export") {
@@ -1583,7 +1583,7 @@ private struct AnalysisVideoStatusView: View {
     private func fileAction(_ title: String, symbol: String, command: String) -> some View {
         Button(title, systemImage: symbol) {
             guard !studio.busy, studio.canAnalyzeSelectedVideo,
-                  studio.selected?.id == project.id, studio.settings.usesGeminiVideo(project) else { return }
+                  studio.selected?.id == project.id, studio.settings.showsGeminiVideoTools(project) else { return }
             studio.execute(command, project: project)
         }
         .requiresInternet(.gemini)
@@ -1785,11 +1785,11 @@ private struct ProjectVideoInformationView: View {
                 .accessibilityElement(children: .contain)
                 .accessibilityLabel("Video information")
             }
-            if project.canManageAnalysisCopy {
+            if project.analysisCopy != nil || editorActions.isCommandVisible("regenerate-ai-copy") {
                 InspectorSection("Smaller AI Copy") {
                     VStack(alignment: .leading, spacing: 6) {
                         if let copy = project.analysisCopy {
-                            ProjectVideoFileRow(file: .analysisCopy, label: "AI analysis file",
+                            ProjectVideoFileRow(file: .analysisCopy, label: "Smaller video file",
                                                 value: copy.path, editorActions: editorActions)
                                 .id(copy.path)
                             informationRow("AI copy size", LocalVideoFilePolicy.displaySize(copy.size))
@@ -1798,7 +1798,7 @@ private struct ProjectVideoInformationView: View {
                                                     spokenValue: NarrationTimeFormat.spokenProjectDuration(copy.duration))
                             informationRow("AI copy codecs", "\(copy.codec) / \(copy.audio)")
                         }
-                        if project.showsAnalysisCopyAction {
+                        if editorActions.isCommandVisible("regenerate-ai-copy") {
                             analysisCopyAction
                                 .accessibilityIdentifier("inspector-manage-ai-copy")
                                 .contextMenu { analysisCopyAction }
@@ -4067,6 +4067,7 @@ struct ProjectEditor: View {
         shortcutActions.hasGeneratedTranscript = GeneratedContentComponent.transcript.hasContent(in: project)
         shortcutActions.hasGeneratedSummary = GeneratedContentComponent.summary.hasContent(in: project)
         shortcutActions.youtubeProject = project.isYouTubeURLProject
+        shortcutActions.showsGeminiVideoTools = studio.settings.showsGeminiVideoTools(project)
         shortcutActions.privateYouTubeProject = project.requiresLocalYouTubePlayback
         shortcutActions.aiCommands = Set(OnlineRequirements.geminiCommands.filter { studio.readyForAI($0, project: project) })
         shortcutActions.hasApiKey = studio.hasApiKey
@@ -4220,7 +4221,8 @@ struct ProjectEditor: View {
     }
 
     private var aiShortcutAvailability: [Bool] {
-        [studio.hasApiKey, studio.isApiKeyInvalid, studio.canUseGeminiNarration, studio.isAIProcessingBlocked, studio.narrationReady]
+        [studio.hasApiKey, studio.isApiKeyInvalid, studio.canUseGeminiNarration, studio.isAIProcessingBlocked, studio.narrationReady,
+         studio.settings.showsGeminiVideoTools(project)]
             + OnlineRequirements.geminiCommands.sorted().map { studio.readyForAI($0, project: studio.selected) }
     }
 

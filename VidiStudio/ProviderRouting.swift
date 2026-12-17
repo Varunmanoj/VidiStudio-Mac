@@ -84,6 +84,18 @@ extension StudioSettings {
         provider(task, project: project) == "openai" ? "OpenAI" : "Gemini"
     }
 
+    func showsGeminiVideoTools(_ project: StudioProject) -> Bool {
+        !project.isYouTubeURLProject && project.cloudVideo == nil && aiProvider != "vertex" && usesGeminiVideo(project)
+    }
+
+    func generationLanguages(project: StudioProject? = nil) -> [OutputLanguage] {
+        let requiresOpenAI = OnlineRequirements.tasks("analyze").contains { task in
+            if let project { return provider(task, project: project) == "openai" }
+            return localProvider(task) == "openai"
+        }
+        return OutputLanguage.generationOptions(requiresOpenAI: requiresOpenAI)
+    }
+
     func usesGeminiVideo(_ project: StudioProject) -> Bool {
         ["transcript", "summary", "audio_descriptions"].contains { provider($0, project: project) == "gemini-developer" }
     }

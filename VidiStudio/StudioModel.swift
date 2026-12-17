@@ -1312,6 +1312,7 @@ struct StudioSettings: Codable, Equatable {
     var models: [String: String] = [:]
     var prompts: [String: [String: String]] = [:]
     var defaultOutputLanguage: String?
+    var defaultYouTubeOutputLanguage: String?
     var outputLanguages: [String: String] = ["transcript": "auto", "summary": "auto", "audio_descriptions": "auto"]
     var apiVersion = "v1beta"
     var videoProcessing = "agentic"
@@ -3598,6 +3599,12 @@ final class StudioModel {
             engineCheckStatus = .checking
         }
         let target = project ?? (["vertex-connect", "vertex-disconnect", "vertex-check", "cloud-import", "cloud-create", "cloud-browse", "cloud-preview", "cloud-list", "cloud-projects", "cloud-object-rename", "cloud-object-delete", "check-sarvam-key", "list-sarvam-models", "import-video", "import-youtube", "doctor", "validate-config", "list-models", "check-api-key", "check-openai-key"].contains(command) ? nil : selected)
+        if ["regenerate-ai-copy", "prepare-analysis-video", "check-video-availability"].contains(command),
+           target.map({ settings.showsGeminiVideoTools($0) }) != true {
+            if let cleanupURL { try? FileManager.default.removeItem(at: cleanupURL) }
+            completion?(nil)
+            return
+        }
         if let target, !regenerationConfirmed, !confirmRegeneration(command, project: target, extra: extra) {
             if let cleanupURL { try? FileManager.default.removeItem(at: cleanupURL) }
             completion?(nil)

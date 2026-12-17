@@ -155,6 +155,7 @@ final class EditorShortcutActions {
     var hasValidApiKey: Bool { (hasApiKey && apiKeyVerified != false && !aiProcessingBlocked) && ConnectivityService.shared.available(.gemini) }
     var vertexEnabled = false
     var youtubeProject = false
+    var showsGeminiVideoTools = false
     @ObservationIgnored var youtubeHandler: ((String) -> Void)?
     var narrationReady = false
     var isSynthesizingNarration = false
@@ -288,7 +289,7 @@ final class EditorShortcutActions {
         case "open-original-video-file", "reveal-original-video-file": return resultProject.flatMap { ProjectVideoFile.original.path(in: $0) } != nil
         case "open-ai-copy-file", "reveal-ai-copy-file": return resultProject.flatMap { ProjectVideoFile.analysisCopy.path(in: $0) } != nil
         case "play-original-video", "play-smaller-ai-copy": return !youtubeProject && resultProject?.analysisCopy != nil
-        case "regenerate-ai-copy": return resultProject?.showsAnalysisCopyAction == true
+        case "regenerate-ai-copy": return showsGeminiVideoTools && resultProject?.showsAnalysisCopyAction == true
         case "youtube-details", "youtube-refresh": return youtubeProject
         case "use-youtube-player", "use-local-video-player": return youtubeProject && offersYouTubePlayerChoice
         case "choose-playback-video": return youtubeProject
@@ -468,7 +469,7 @@ struct AnalysisCopyMenuItems: View {
             }
             if actions.isCommandVisible("regenerate-ai-copy") {
                 Divider()
-                Button("Regenerate Smaller AI Copy", systemImage: "arrow.clockwise") { actions.run("regenerate-ai-copy") }
+                Button(actions.analysisCopyActionTitle, systemImage: "arrow.clockwise") { actions.run("regenerate-ai-copy") }
                     .disabled(!actions.canRun("regenerate-ai-copy"))
             }
         }

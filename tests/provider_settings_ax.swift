@@ -389,6 +389,36 @@ func verifyProviderMatrix() throws {
         print("Verified choices, availability and one selection", id)
     }
     cancelMenu()
+    if args.contains("--language-settings") {
+        try section("AI")
+        let provider = try field("local-ai-provider")
+        let localLanguage = try field("gemini-output-language")
+        let youtubeLanguage = try field("youtube-output-language")
+        let lastOverride = try field("local-provider-text_rewrite")
+        guard dimensions(provider).midY < dimensions(lastOverride).midY,
+              dimensions(lastOverride).midY < dimensions(localLanguage).midY,
+              dimensions(localLanguage).midY < dimensions(youtubeLanguage).midY else {
+            throw TestFailure("The provider controls must precede both generation languages.")
+        }
+        let defaults = URL(fileURLWithPath: "/Applications/VidiStudio.app/Contents/Resources/Engine/_internal/ai-defaults.json")
+        guard let catalog = try JSONSerialization.jsonObject(with: Data(contentsOf: defaults)) as? [String: Any],
+              let languages = catalog["outputLanguageOptions"] as? [String: String],
+              let openAICodes = catalog["openAIOutputLanguageCodes"] as? [String] else {
+            throw TestFailure("Missing packaged language choices.")
+        }
+        let taskProviders = try ["transcript", "summary", "audio_descriptions"].map { task in
+            text(try field("local-provider-" + task), "AXValue")
+        }
+        let includesOpenAI = taskProviders.contains { $0.contains("OpenAI") }
+        func labels(_ entries: [String: String]) -> [String] {
+            ["Auto"] + entries.values.sorted { $0.localizedStandardCompare($1) == .orderedAscending }
+        }
+        let allowed = Set(openAICodes)
+        let localEntries = includesOpenAI ? languages.filter { allowed.contains($0.key) } : languages
+        try checkMenu("gemini-output-language", expected: labels(localEntries))
+        try checkMenu("youtube-output-language", expected: labels(languages))
+        return
+    }
     func geminiChoices(_ id: String) throws -> [String] {
         let picker = try field("gemini-model-" + id)
         try scroll(picker, id, focus: true)
@@ -581,8 +611,12 @@ func verifyProviderMatrix() throws {
                     }
                     let provider = try field("local-ai-provider")
                     let firstOverride = try field("local-provider-transcript")
-                    guard dimensions(provider).midY < dimensions(firstOverride).midY else {
-                        throw TestFailure("Default provider must appear before the task overrides")
+                    let localLanguage = try field("gemini-output-language")
+                    let youtubeLanguage = try field("youtube-output-language")
+                    guard dimensions(provider).midY < dimensions(firstOverride).midY,
+                          dimensions(firstOverride).midY < dimensions(localLanguage).midY,
+                          dimensions(localLanguage).midY < dimensions(youtubeLanguage).midY else {
+                        throw TestFailure("The default provider and task overrides must appear before the local and YouTube language choices")
                     }
                     var allowed = ["Gemini": gemini, "OpenAI": openAI]
                     try checkMenu("local-ai-provider", expected: ["Gemini", "OpenAI"], enabled: allowed)
@@ -623,7 +657,7 @@ func verifyProviderMatrix() throws {
     try section("AI")
     print("PASS: restored original appearance and size")
 }
-if args.contains("--matrix") {
+if args.contains("--matrix") || args.contains("--language-settings") {
     do { try verifyProviderMatrix() } catch { fail(String(describing: error)) }
     exit(0)
 }

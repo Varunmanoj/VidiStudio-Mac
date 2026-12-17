@@ -130,7 +130,6 @@ struct GeminiAPISettingsView: View {
     }
 
     var body: some View {
-        outputLanguageSections
         OpenAISettingsSections(studio: studio)
         developerSettings
     }
@@ -306,17 +305,6 @@ struct GeminiAPISettingsView: View {
                     .contextMenu { latestModelsAction }
             }
         }
-    }
-
-    @ViewBuilder
-    private var outputLanguageSections: some View {
-        Section {
-            OutputLanguagePicker(title: "Default Language for New Projects", selection: Binding(get: {
-                if let value = studio.settings.defaultOutputLanguage { return value }
-                let values = Set(["transcript", "summary", "audio_descriptions"].map { studio.settings.outputLanguages[$0] ?? "auto" })
-                return values.count == 1 ? values.first! : "auto"
-            }, set: { studio.settings.defaultOutputLanguage = $0 }))
-        } header: { Text("Language").accessibilityAddTraits(.isHeader).accessibilityHeading(.h2) }
     }
 
     private var canSelectLatest: Bool {

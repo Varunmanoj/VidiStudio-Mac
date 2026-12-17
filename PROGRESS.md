@@ -1,3 +1,14 @@
+## 2026-12-17 — 1.0.530 provider tools and project languages
+
+The local inspector and menus follow the project’s active video providers. Gemini preparation, upload status, and smaller-copy creation or regeneration share the command guard. Existing media copies remain available for playback. A Gemini override for any of the three video stages keeps the preparation tools available.
+
+AI Settings and Project Settings put the provider first. New local and YouTube projects have separate language defaults. The local picker uses the languages shared by the three video tasks, including overrides. YouTube uses the Gemini list. Project settings retain the current language when switching providers. Existing results, imports and language labels keep their stored values.
+
+- 180 source tests passed for language defaults, saved project compatibility, menu and layout parity, local-project routing and command guards. Mac menu icon and shortcut checks passed.
+- The signed 1.0.530 build (530) installed and launched. The embedded Share, Safari and Finder extensions passed entitlement, signing continuity, version, and registration checks on team LLVWNNUV26. Spotlight returned one app in Applications.
+- The installed Mac app passed both native language menus, their selected values and visual order. The authorized OpenAI test project showed its inherited provider above the language row. Gemini-only controls were absent from its inspector and Project menu. The AI, Narration and Processing History commands and shortcuts passed in the editor. The installed engine passed 20 provider, project compatibility and import checks.
+- The guide builds and validates locally. These changes stay on the OpenAI feature branch.
+
 ## 2026-12-16 — 1.0.529 narration availability when offline
 
 Narration now uses the effective engine and that provider's live connection. All, changed, selected and single-segment operations share the availability check. On Windows, connectivity changes also refresh selected-segment and missing-file repair controls immediately. The Narration picker and its context menu keep unavailable online engines visible and disabled. The saved choice is preserved. Local engines and saved audio remain usable offline.

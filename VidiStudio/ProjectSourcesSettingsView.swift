@@ -25,12 +25,6 @@ struct ProjectSourcesSettingsView: View {
             if let project {
                 let info = ProjectVideoInformation(project: project)
                 let importedKinds = Set(project.savedLanguageResults.filter { $0.importedSourceName != nil }.map(\.kind))
-                Section {
-                    LanguageResultControls(studio: model, project: project, editorActions: languageActions, showsSection: false, showsCopyControls: false,
-                        kindsOverride: ["transcript", "summary", "descriptions", "adAudio"], editModeToggle: {
-                            languageActions.segmentEditMode.toggle()
-                        })
-                } header: { Text("Language and Saved Results").accessibilityAddTraits(.isHeader).accessibilityHeading(.h2) }
                 if project.isYouTubeURLProject {
                     Section {
                         LabeledContent("Video analysis provider") { Label("Gemini", systemImage: "sparkle") }
@@ -60,6 +54,12 @@ struct ProjectSourcesSettingsView: View {
                         }
                     } header: { Text("AI Processing").accessibilityAddTraits(.isHeader).accessibilityHeading(.h2) }
                 }
+                Section {
+                    LanguageResultControls(studio: model, project: project, editorActions: languageActions, showsSection: false, showsCopyControls: false,
+                        kindsOverride: ["transcript", "summary", "descriptions", "adAudio"], editModeToggle: {
+                            languageActions.segmentEditMode.toggle()
+                        }, generationOptions: appSettings.generationLanguages(project: project))
+                } header: { Text("Language and Saved Results").accessibilityAddTraits(.isHeader).accessibilityHeading(.h2) }
                 Section {
                 DisclosureGroup("Show media details") {
                     InspectorInformationRow(label: "Name", value: project.name)

@@ -232,6 +232,17 @@ struct OpenAISettingsSections: View {
 
     var body: some View {
         Section {
+            ProviderChoice(title: "Default provider", id: "local-ai-provider", value: $studio.settings.localAIProvider,
+                           options: providers, icon: "sparkles", canSelect: { studio.canSelectProvider($0) })
+            ForEach(StudioSettings.analysisTasks, id: \.0) { task in
+                ProviderChoice(title: task.1, id: "local-provider-" + task.0, value: override(task.0),
+                               options: [("default", ProviderDisplay.inherited(studio.settings.localAIProvider))] + providers, icon: "sparkles",
+                               canSelect: { studio.canSelectProvider($0, task: task.0) })
+            }
+            defaultLanguagePicker(forYouTube: false)
+            defaultLanguagePicker(forYouTube: true)
+        } header: { Text("AI Processing").accessibilityAddTraits(.isHeader).accessibilityHeading(.h2) }
+        Section {
             HStack(spacing: 8) {
                 SecureField("API key", text: $input)
                     .accessibilityLabel("OpenAI API key")
@@ -265,16 +276,33 @@ struct OpenAISettingsSections: View {
                     userInfo: [.announcement: message, .priority: NSAccessibilityPriorityLevel.medium.rawValue])
             }
         }
-        Section {
-            ProviderChoice(title: "Default provider", id: "local-ai-provider", value: $studio.settings.localAIProvider,
-                           options: providers, icon: "sparkles", canSelect: { studio.canSelectProvider($0) })
-            ForEach(StudioSettings.analysisTasks, id: \.0) { task in
-                ProviderChoice(title: task.1, id: "local-provider-" + task.0, value: override(task.0),
-                               options: [("default", ProviderDisplay.inherited(studio.settings.localAIProvider))] + providers, icon: "sparkles",
-                               canSelect: { studio.canSelectProvider($0, task: task.0) })
-            }
-        } header: { Text("Local video providers").accessibilityAddTraits(.isHeader).accessibilityHeading(.h2) }
         if let catalog = OpenAICatalog.bundled { modelSection(catalog) }
+    }
+
+    private var storedLocalLanguage: String {
+        if let value = studio.settings.defaultOutputLanguage { return value }
+        let values = Set(OnlineRequirements.tasks("analyze").map { studio.settings.outputLanguages[$0] ?? "auto" })
+        return values.count == 1 ? values.first! : "auto"
+    }
+
+    private func defaultLanguagePicker(forYouTube youtube: Bool) -> some View {
+        let options = youtube ? OutputLanguage.options : studio.settings.generationLanguages()
+        let selection = Binding(get: {
+            let saved = (youtube ? studio.settings.defaultYouTubeOutputLanguage : nil) ?? storedLocalLanguage
+            return options.contains(where: { $0.id == saved }) ? saved : "auto"
+        }, set: { value in
+            if youtube {
+                studio.settings.defaultYouTubeOutputLanguage = value
+            } else {
+                if studio.settings.defaultYouTubeOutputLanguage == nil {
+                    studio.settings.defaultYouTubeOutputLanguage = storedLocalLanguage
+                }
+                studio.settings.defaultOutputLanguage = value
+            }
+        })
+        return OutputLanguagePicker(title: youtube ? "Default Language for New YouTube Projects" : "Default Language for New Local Projects",
+                                    selection: selection, options: options, showsChoicesMenu: true)
+            .accessibilityIdentifier(youtube ? "youtube-output-language" : "gemini-output-language")
     }
 
     @ViewBuilder private var connectionButtons: some View {
