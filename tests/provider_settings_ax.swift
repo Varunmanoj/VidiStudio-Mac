@@ -78,6 +78,67 @@ func focusedHistoryDisclosure() -> AXUIElement? {
 // Run on a paused, completed local test copy with transcript, summary, descriptions
 // and at least one OpenAI recording. Only read the focused inspector, never all
 // transcript rows. Return to Transcript after the last check.
+if args.contains("--project-language") {
+    guard let editor = (get(app,"AXWindows") as? [AXUIElement])?.first(where: {
+        text($0, "AXIdentifier").hasPrefix("project-editor-")
+    }) else { fail("Open a project editor to test Project Language.") }
+    _ = running.activate(options: [])
+    if let current = settings(), let close = get(current, "AXCloseButton") {
+        perform(close as! AXUIElement, "AXPress")
+    }
+    perform(editor, "AXRaise")
+    _ = AXUIElementSetAttributeValue(editor, "AXMain" as CFString, kCFBooleanTrue)
+    Thread.sleep(forTimeInterval: 0.55)
+    func press(_ code: CGKeyCode, _ flags: CGEventFlags = []) {
+        for down in [true, false] {
+            let event = CGEvent(keyboardEventSource: nil, virtualKey: code, keyDown: down)
+            event?.flags = flags
+            event?.postToPid(running.processIdentifier)
+        }
+    }
+    press(43, [.maskCommand, .maskShift])
+    guard let window = find({ settings() }) else { fail("Project Settings did not open.") }
+    func y(_ element: AXUIElement) -> CGFloat? {
+        guard let raw = get(element, "AXPosition") else { return nil }
+        var point = CGPoint.zero
+        return AXValueGetValue(raw as! AXValue, .cgPoint, &point) ? point.y : nil
+    }
+    func verify() -> String? {
+        guard let provider = find({ tree(window).first {
+                  ["project-video-provider", "youtube-video-provider"].contains(text($0, "AXIdentifier"))
+              } }),
+              let language = tree(window).first(where: { text($0, "AXIdentifier") == "settings-project-language" }),
+              get(language, "AXEnabled") as? Bool == true else { return "Missing the directly enabled Project Language picker." }
+        guard let first = y(provider), let next = y(language), next > first, next - first < 70 else {
+            return "Project Language is not directly below the provider."
+        }
+        perform(language, "AXScrollToVisible")
+        AXUIElementSetMessagingTimeout(language, 0.5)
+        perform(language, "AXShowMenu")
+        let english = find { tree(window).first { text($0, "AXRole") == "AXMenuItem" && title($0) == "English" } }
+        press(53)
+        Thread.sleep(forTimeInterval: 0.25)
+        return english == nil ? "Opening Project Settings must expose generation language choices." : nil
+    }
+    func resize(_ size: CGSize) {
+        var value = size
+        _ = AXUIElementSetAttributeValue(window, "AXSize" as CFString, AXValueCreate(.cgSize, &value)!)
+        Thread.sleep(forTimeInterval: 0.35)
+    }
+    if let issue = verify() { fail(issue) }
+    if let value = get(window, "AXSize") {
+        var size = CGSize.zero
+        if AXValueGetValue(value as! AXValue, .cgSize, &size) && size.width > 760 {
+            resize(CGSize(width: 760, height: size.height))
+            let issue = verify()
+            resize(size)
+            if let issue { fail("Compact window: " + issue) }
+        }
+    }
+    if let close = get(window, "AXCloseButton") { perform(close as! AXUIElement, "AXPress") }
+    print("PASS: Project Language is directly editable below the provider and exposes language choices on first open.")
+    exit(0)
+}
 if args.contains("--tabs") {
     guard let target = (get(app,"AXWindows") as? [AXUIElement])?.first(where: {
         text($0, "AXIdentifier").hasPrefix("project-editor-") && title($0).hasSuffix("— Transcript")

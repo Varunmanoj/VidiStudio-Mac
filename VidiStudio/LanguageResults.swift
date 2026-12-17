@@ -464,7 +464,6 @@ struct LanguageResultControls: View {
     var showsCopyControls = true
     var kindsOverride: [String]? = nil
     var editModeToggle: (() -> Void)? = nil
-    var generationOptions: [OutputLanguage]? = nil
     @State private var review: SavedLanguageResult?
     @State private var assigning: SavedLanguageResult?
     @State private var assignment = "auto"
@@ -502,44 +501,31 @@ struct LanguageResultControls: View {
             }.padding(24).frame(width: 480)
         }
     }
-    private var projectLanguageOptions: [OutputLanguage] {
-        if editorActions.segmentEditMode {
-            guard let generationOptions else { return OutputLanguage.options }
-            let choices = Set(generationOptions.map(\.id))
-            return OutputLanguage.options.filter { choices.contains($0.id) || $0.id == project.languageCode }
-        }
-        return OutputLanguage.options.filter { project.availableViewingLanguages.contains($0.id) }
-    }
     @ViewBuilder private var controls: some View {
-
+        if editModeToggle == nil {
             Picker(editorActions.segmentEditMode ? "Edit Project Language" : "View Project Language", selection: Binding(get: {
                 editorActions.segmentEditMode || project.availableViewingLanguages.contains(project.languageCode) ? project.languageCode : "unavailable"
             }, set: { code in if code != "unavailable" { run("select-language", ["--language", code]) } })) {
                 if !editorActions.segmentEditMode && !project.availableViewingLanguages.contains(project.languageCode) {
                     Text("No saved content selected").tag("unavailable")
                 }
-                ForEach(projectLanguageOptions) { option in
+                ForEach(OutputLanguage.options.filter { editorActions.segmentEditMode || project.availableViewingLanguages.contains($0.id) }) { option in
                     Text(project.viewingLanguageTitle(option.id)).tag(option.id)
                 }
             }.pickerStyle(.menu)
-                .accessibilityIdentifier(generationOptions == nil ? "editor-project-language" : "settings-project-language")
-                .contextMenu {
-                    if generationOptions != nil {
-                        ForEach(projectLanguageOptions) { option in
-                            Toggle(project.viewingLanguageTitle(option.id), systemImage: "globe", isOn: Binding(
-                                get: { project.languageCode == option.id },
-                                set: { if $0 && project.languageCode != option.id { run("select-language", ["--language", option.id]) } }))
-                        }
-                    }
-                }
+                .accessibilityIdentifier("editor-project-language")
                 .disabled(!editorActions.available || editorActions.hasUnsavedSummaryEdits || (!editorActions.segmentEditMode && project.availableViewingLanguages.isEmpty))
+        }
 
             if showsCopyControls {
                 Button(editorActions.currentSectionCopyTitle, systemImage: "doc.on.doc") { editorActions.copyCurrentSection() }
                     .disabled(!editorActions.canRun("copy-to"))
             }
             if let editModeToggle {
-                Button(editorActions.segmentEditMode ? "Finish Editing Languages" : "Edit Languages", action: editModeToggle)
+                let title = editorActions.segmentEditMode ? "Finish Editing Result Languages" : "Edit Result Languages"
+                let icon = editorActions.segmentEditMode ? "checkmark" : "pencil"
+                Button(title, systemImage: icon, action: editModeToggle)
+                    .contextMenu { Button(title, systemImage: icon, action: editModeToggle) }
                     .disabled(!editorActions.available || editorActions.hasUnsavedSummaryEdits)
             } else if editorActions.segmentEditingAvailable {
                 Button(editorActions.segmentEditModeTitle, systemImage: editorActions.segmentEditMode ? "checkmark" : "pencil") { editorActions.run("segment-edit-mode") }

@@ -25,14 +25,12 @@ struct ProjectSourcesSettingsView: View {
             if let project {
                 let info = ProjectVideoInformation(project: project)
                 let importedKinds = Set(project.savedLanguageResults.filter { $0.importedSourceName != nil }.map(\.kind))
-                if project.isYouTubeURLProject {
-                    Section {
+                Section {
+                    if project.isYouTubeURLProject {
                         LabeledContent("Video analysis provider") { Label("Gemini", systemImage: "sparkle") }
                             .accessibilityElement(children: .combine)
                             .accessibilityIdentifier("youtube-video-provider")
-                    } header: { Text("AI Processing").accessibilityAddTraits(.isHeader).accessibilityHeading(.h2) }
-                } else if project.cloudVideo == nil, project.integrityPlaceholder != true {
-                    Section {
+                    } else if project.cloudVideo == nil, project.integrityPlaceholder != true {
                         ProviderChoice(title: "Video analysis provider", id: "project-video-provider",
                             value: Binding(get: { project.videoAnalysisProvider ?? "default" }, set: { provider in
                                 guard languageAvailable, provider != (project.videoAnalysisProvider ?? "default") else { return }
@@ -41,25 +39,27 @@ struct ProjectSourcesSettingsView: View {
                             options: [("default", ProviderDisplay.inherited(appSettings.localAIProvider)), ("gemini-developer", "Gemini"), ("openai", "OpenAI")],
                             icon: "sparkles", enabled: languageAvailable,
                             canSelect: { $0 == "default" || model.canSelectProvider($0) })
-                        if project.videoAnalysisProvider == nil || project.videoAnalysisProvider == "default" {
-                            ForEach(StudioSettings.analysisTasks.prefix(3), id: \.0) { task in
-                                let selected = appSettings.localProvider(task.0)
-                                if selected != appSettings.localAIProvider {
-                                    LabeledContent(task.1) {
-                                        Label(appSettings.providerTitle(task.0, project: project),
-                                              systemImage: ProviderDisplay.symbol(selected, fallback: "cpu"))
-                                    }
+                    }
+                    projectLanguagePicker(project)
+                    if !project.isYouTubeURLProject, project.cloudVideo == nil, project.integrityPlaceholder != true,
+                       project.videoAnalysisProvider == nil || project.videoAnalysisProvider == "default" {
+                        ForEach(StudioSettings.analysisTasks.prefix(3), id: \.0) { task in
+                            let selected = appSettings.localProvider(task.0)
+                            if selected != appSettings.localAIProvider {
+                                LabeledContent(task.1) {
+                                    Label(appSettings.providerTitle(task.0, project: project),
+                                          systemImage: ProviderDisplay.symbol(selected, fallback: "cpu"))
                                 }
                             }
                         }
-                    } header: { Text("AI Processing").accessibilityAddTraits(.isHeader).accessibilityHeading(.h2) }
-                }
+                    }
+                } header: { Text("AI Processing").accessibilityAddTraits(.isHeader).accessibilityHeading(.h2) }
                 Section {
                     LanguageResultControls(studio: model, project: project, editorActions: languageActions, showsSection: false, showsCopyControls: false,
                         kindsOverride: ["transcript", "summary", "descriptions", "adAudio"], editModeToggle: {
                             languageActions.segmentEditMode.toggle()
-                        }, generationOptions: appSettings.generationLanguages(project: project))
-                } header: { Text("Language and Saved Results").accessibilityAddTraits(.isHeader).accessibilityHeading(.h2) }
+                        })
+                } header: { Text("Saved Results").accessibilityAddTraits(.isHeader).accessibilityHeading(.h2) }
                 Section {
                 DisclosureGroup("Show media details") {
                     InspectorInformationRow(label: "Name", value: project.name)
@@ -216,6 +216,19 @@ struct ProjectSourcesSettingsView: View {
         model.reload()
         if project == nil, let folder = reference.folder, let value = StudioModel.loadProject(at: folder) { model.projects.append(value) }
         model.selectedID = reference.id
+    }
+    private func projectLanguagePicker(_ project: StudioProject) -> some View {
+        let supported = Set(appSettings.generationLanguages(project: project).map(\.id))
+        let options = OutputLanguage.options
+            .filter { supported.contains($0.id) || $0.id == project.languageCode }
+            .map { OutputLanguage(id: $0.id, title: project.viewingLanguageTitle($0.id)) }
+        return OutputLanguagePicker(title: "Project Language", selection: Binding(
+            get: { project.languageCode }, set: { code in
+                guard code != project.languageCode else { return }
+                languageActions.languageAction?("select-language", ["--language", code])
+            }), options: options, showsChoicesMenu: true)
+            .accessibilityIdentifier("settings-project-language")
+            .disabled(!languageAvailable || pendingSummary)
     }
     private func configureLanguages() {
         languageActions.available = languageAvailable

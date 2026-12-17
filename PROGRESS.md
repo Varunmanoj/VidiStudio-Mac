@@ -1,3 +1,12 @@
+## 2026-12-17 — 1.0.531 direct Project Language setting
+
+Project Settings puts the editable Project Language dropdown immediately below Video analysis provider in AI Processing. Both the dropdown and its checked menu use the effective video provider choices and retain the current language. Saved Results has a separate result label editing action. The editor keeps its existing viewing language controls.
+
+- The 180 focused language, existing-project, settings layout and menu tests passed. The Mac menu icon checks passed.
+- Signed 1.0.531 (531) installed and launched with the Safari, Share and Finder extensions. The bundle versions and build numbers, team LLVWNNUV26, signing continuity, entitlements and extension registration passed. Spotlight found only /Applications/VidiStudio.app.
+- The installed Mac engine saved Hindi, English and Auto in disposable local and YouTube projects. The native accessibility test compiled. The Mac desktop was locked during installed picker verification.
+- The published-guide source was updated on the feature branch and verified in local desktop and compact Chrome layouts.
+
 ## 2026-12-17 — 1.0.530 provider tools and project languages
 
 The local inspector and menus follow the project’s active video providers. Gemini preparation, upload status, and smaller-copy creation or regeneration share the command guard. Existing media copies remain available for playback. A Gemini override for any of the three video stages keeps the preparation tools available.
