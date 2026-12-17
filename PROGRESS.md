@@ -1,3 +1,7 @@
+## 2026-12-18 — 1.0.545 Transcript Overlay colors
+
+The toolbar control and menu icons use the system foreground color for Off, Transcript, and AD Transcript. Installed signed build 545 and verified all three matching native extensions. Checked the running Mac app in Light and Dark Mode with each of the three selections. The text, icons, and checkmarks stayed neutral. Restored System appearance and the existing AD Transcript selection. All 138 targeted layout, menu, and editor UI tests passed. Browser extension version remains 1.0.349.
+
 ## 2026-12-18 — 1.0.544 Transcript Overlay selection and narration text
 
 The Mac toolbar uses a native picker bound to the current Transcript Overlay setting. Reopen the picker after a mode change to see the correct checkmark. Off removes the overlay layer without an animation and stays selected during playback and seeking. OpenAI receives the saved narration text again, including a leading `Text:` when present.

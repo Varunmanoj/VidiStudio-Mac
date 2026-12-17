@@ -43,6 +43,11 @@ class ImportAssetsUI(unittest.TestCase):
         self.assertIn(r'Label("Transcript Overlay: \(captionOverlayTitle)"', UI)
         self.assertIn('Picker("Transcript overlay", selection: $studio.settings.captionDisplayMode)', UI)
         self.assertIn('.id(studio.settings.captionDisplayMode)', UI)
+        overlay = UI.split('if captionControlsAvailable {\n                        Menu {', 1)[1]
+        overlay = overlay.split('Activate to cycle the overlay mode', 1)[0]
+        self.assertIn('.tint(.primary)', overlay)
+        self.assertIn('.foregroundStyle(.primary)', overlay)
+        self.assertNotIn('captionOverlayColor', UI)
         preview = UI.split('private var previewPane: some View {', 1)[1].split('private var editorPane: some View {', 1)[0]
         self.assertIn('if studio.settings.captionDisplayMode != "off" {\n                        TranscriptCaptionOverlay(', preview)
         self.assertIn('transaction.disablesAnimations = true', preview)

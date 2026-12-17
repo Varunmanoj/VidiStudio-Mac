@@ -2334,14 +2334,6 @@ struct ProjectEditor: View {
         }
     }
 
-    private var captionOverlayColor: Color {
-        switch studio.settings.captionDisplayMode {
-        case "transcript": return .blue
-        case "ad-transcript": return .purple
-        default: return .secondary
-        }
-    }
-
     private var availableCaptionDisplayModes: [String] {
         var modes = ["off"]
         if !project.transcript.isEmpty { modes.append("transcript") }
@@ -2492,13 +2484,13 @@ struct ProjectEditor: View {
                         } label: {
                             Label("Transcript Overlay: \(captionOverlayTitle)", systemImage: captionOverlayIcon)
                                 .labelStyle(.iconOnly)
-                                .foregroundStyle(captionOverlayColor)
+                                .foregroundStyle(.primary)
                         } primaryAction: {
                             cycleCaptionDisplayMode()
                         }
                         // AppKit caches the split menu's picker selection across presentations.
                         .id(studio.settings.captionDisplayMode)
-                        .tint(captionOverlayColor)
+                        .tint(.primary)
                         .accessibilityLabel("Transcript overlay: \(captionOverlayTitle)")
                         .accessibilityHint("Activate to cycle the overlay mode, or open the menu to choose Off, Transcript, or AD Transcript")
                         .help("Transcript overlay is \(captionOverlayTitle). Click to cycle modes or open the menu for a direct choice. YouTube's own captions and shortcuts remain available.")
