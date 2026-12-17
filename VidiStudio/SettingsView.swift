@@ -248,7 +248,7 @@ struct SettingsView: View {
                                 .font(.headline)
                                 .accessibilityIdentifier("settings-no-open-projects-title")
                             Text("Open a project to manage its project-specific playback settings.")
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(.primary.opacity(0.78))
                                 .accessibilityIdentifier("settings-no-open-projects-message")
                         }
                         .multilineTextAlignment(.center)

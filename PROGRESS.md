@@ -1,8 +1,8 @@
 ## 2026-12-17 — 1.0.532 Settings heading icons and empty Projects alignment
 
-The Settings detail heading uses the same icon as the selected sidebar row. The No Open Projects icon and text center across the full card. The message wraps at compact widths and the icons are decorative in the screen-reader tree.
+The Settings detail heading uses the same icon as the selected sidebar row. The No Open Projects icon and text center across the full card. The message wraps at compact widths and uses a readable foreground in both appearances. The icons are decorative in the screen-reader tree.
 
-- The 127 focused desktop parity and menu tests passed. The installed Mac accessibility test verified all public page headings in Light and Dark and measured the centered empty card at 980 and 800 points in both modes. The test restored the original appearance and window size.
+- The 127 focused desktop parity and menu tests passed. The installed Mac accessibility test verified all public page headings in Light and Dark and measured the centered empty card at 980 and 800 points in both modes. The test restored the original appearance and window size. Window-only captures confirmed the Projects glyph beside the heading in both modes. Pixel checks measured message contrast of 7.07:1 in Light and 7.48:1 in Dark.
 - Signed 1.0.532 (532) installed and launched. Share, Safari and Finder extensions matched the app version and build, passed signing continuity on team LLVWNNUV26, and appeared as the current registered extensions. Spotlight returned only /Applications/VidiStudio.app.
 - The website guide update builds and passes local desktop and compact navigation and layout checks. It remains on the feature branch.
 
