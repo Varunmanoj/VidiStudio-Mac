@@ -591,32 +591,15 @@ struct ContentView: View {
     @AppStorage("projectBrowserGrid") private var projectGrid = false
     @AppStorage("projectGridItemSize") private var projectGridItemSize = 180.0
 
-    private func prepareEditor(_ project: StudioProject, fromGallery: Bool = false) -> StudioProject? {
-        guard !studio.busy else { return nil }
-        studio.refreshProjectIntegrity(for: project.id)
-        let current = studio.projects.first {
-            $0.id == project.id || (project.folder != nil && $0.folder == project.folder)
-        } ?? project
-        if current.requiresLocalYouTubePlayback && !fromGallery {
-            studio.errorTitle = "Video Unavailable"
-            studio.error = YouTubeVideo.privateVideoMessage
-            return nil
-        }
-        if current.requiresLocalYouTubePlayback && !studio.confirmPrivateYouTubeOpen() { return nil }
-        ProjectOpenHistory.record(current)
-        studio.selectedID = current.id
-        return current
-    }
-
     private func openEditor(_ project: StudioProject) {
-        guard let project = prepareEditor(project, fromGallery: true) else { return }
+        guard let project = studio.prepareProjectForEditor(project, fromGallery: true) else { return }
         // The project ID is the WindowGroup value and therefore its window identity.
         // Reopening the same value activates that editor instead of creating a duplicate.
         openWindow(id: "project-editor", value: ProjectEditorWindowValue.preferredWindow(project.id, isPrivate: project.requiresLocalYouTubePlayback))
     }
 
     private func openEditorNewWindow(_ project: StudioProject) {
-        guard let project = prepareEditor(project, fromGallery: true) else { return }
+        guard let project = studio.prepareProjectForEditor(project, fromGallery: true) else { return }
         openWindow(id: "project-editor", value: ProjectEditorWindowValue.newWindow(for: project.id, privateYouTubeApproved: project.requiresLocalYouTubePlayback))
     }
 
@@ -666,7 +649,7 @@ struct ContentView: View {
     }
 
     private func finishSharedVideoOpening(_ project: StudioProject?) {
-        guard let project = project.flatMap({ prepareEditor($0) }) else {
+        guard let project = project.flatMap({ studio.prepareProjectForEditor($0) }) else {
             openProjects.restoreLibraryAfterSharedOpen = nil
             openProjects.sharedVideoOpening = nil
             return

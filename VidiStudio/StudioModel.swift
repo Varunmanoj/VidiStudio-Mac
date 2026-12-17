@@ -3139,6 +3139,23 @@ final class StudioModel {
     private func confirmDeletion(title: String, message: String, actionTitle: String) -> Bool {
         DeletionConfirmation.ask(title, message: message, action: actionTitle)
     }
+    func prepareProjectForEditor(_ project: StudioProject, fromGallery: Bool = false) -> StudioProject? {
+        guard !busy else { return nil }
+        refreshProjectIntegrity(for: project.id)
+        let current = projects.first {
+            $0.id == project.id || (project.folder != nil && $0.folder == project.folder)
+        } ?? project
+        if current.requiresLocalYouTubePlayback && !fromGallery {
+            errorTitle = "Video Unavailable"
+            error = YouTubeVideo.privateVideoMessage
+            return nil
+        }
+        if current.requiresLocalYouTubePlayback && !confirmPrivateYouTubeOpen() { return nil }
+        ProjectOpenHistory.record(current)
+        selectedID = current.id
+        return current
+    }
+
     @discardableResult
     func openProject() -> StudioProject? {
         guard !busy else { return nil }

@@ -1,3 +1,12 @@
+## 2026-12-17 — 1.0.534 open an existing project from Settings
+
+The empty Projects card has an Open Project menu and a matching context menu. Both show projects listed in the app. A selection uses the All Projects opening workflow, including project checks and approval for private YouTube projects. With an empty library, the menu offers Show All Projects.
+
+- The paired Settings, project playback, menu, and layout checks passed 140 tests. The installed Mac app passed the empty Projects layout in Light and Dark at ordinary and compact widths.
+- The Open Project menu listed the authorized “Cyber security course - OpenAI test” project. Selecting it opened its editor and replaced the empty card with its project settings. The test left this project open for inspection.
+- The signed Mac 1.0.534 (534) app installed and launched with matching, registered Safari, Share and Finder extensions, and signing continuity on team LLVWNNUV26. Spotlight found only /Applications/VidiStudio.app.
+- The guide update was built and verified locally on the feature branch.
+
 ## 2026-12-17 — 1.0.533 empty Projects wording
 
 The No Open Projects message reads “Open a project to manage its project-specific settings.” The installed 1.0.533 build (533) passed the exact wording and centered layout checks at ordinary and compact widths in Light and Dark. The signed app and Safari, Share and Finder extensions matched versions and passed registration checks for team LLVWNNUV26. Spotlight found only /Applications/VidiStudio.app. The paired Settings, playback and menu suites passed 139 tests.

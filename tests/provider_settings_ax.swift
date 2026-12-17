@@ -480,6 +480,30 @@ func verifyProviderMatrix() throws {
         try checkMenu("youtube-output-language", expected: labels(languages))
         return
     }
+    if let option = args.firstIndex(of: "--open-listed-project"), args.indices.contains(option + 1) {
+        let projectName = args[option + 1]
+        try section("Projects")
+        let button = try field("settings-open-listed-project")
+        try scroll(button, "Open Project menu", focus: true)
+        AXUIElementSetMessagingTimeout(button, 0.5)
+        perform(button, "AXPress")
+        guard let choice = find({ menus().flatMap(children).first {
+            title($0) == projectName && get($0, "AXEnabled") as? Bool == true
+        } }) else {
+            cancelMenu()
+            throw TestFailure("The Settings button did not list the requested project.")
+        }
+        perform(choice, "AXPress")
+        guard find({ (get(app, "AXWindows") as? [AXUIElement])?.first {
+            text($0, "AXIdentifier").hasPrefix("project-editor-") && title($0).hasPrefix(projectName)
+        } }) != nil, find({ tree(window).first {
+            ["project-video-provider","youtube-video-provider"].contains(text($0, "AXIdentifier"))
+        } }) != nil else {
+            throw TestFailure("Selecting the listed project did not open its editor and update Settings.")
+        }
+        print("PASS: Open Project menu opened the requested library project.", projectName)
+        return
+    }
     if args.contains("--empty-projects") {
         let initialSize = dimensions(window).size
         let initialTheme = text(try appearance(), "AXValue")
@@ -500,6 +524,7 @@ func verifyProviderMatrix() throws {
                     guard name(try field("settings-page-title")) == "Projects" else {
                         throw TestFailure("Projects lost its accessible page heading.")
                     }
+                    let openProject = try field("settings-open-listed-project")
                     let card = dimensions(try field("settings-no-open-projects-card"))
                     let title = dimensions(try field("settings-no-open-projects-title"))
                     let messageElement = try field("settings-no-open-projects-message")
@@ -510,7 +535,9 @@ func verifyProviderMatrix() throws {
                     guard card.width >= 140, title.width > 0, message.width > 0,
                           card.insetBy(dx: -1, dy: -1).contains(title),
                           card.insetBy(dx: -1, dy: -1).contains(message),
-                          abs(title.midX - card.midX) <= 1, abs(message.midX - card.midX) <= 1 else {
+                          abs(title.midX - card.midX) <= 1, abs(message.midX - card.midX) <= 1,
+                          abs(dimensions(openProject).midX - card.midX) <= 1,
+                          get(openProject, "AXEnabled") as? Bool == true else {
                         throw TestFailure("No Open Projects must be centered in its card. Card: \(card), title: \(title), message: \(message)")
                     }
                     print("PASS: centered No Open Projects", theme, Int(dimensions(window).width))
@@ -764,7 +791,7 @@ func verifyProviderMatrix() throws {
     try section("AI")
     print("PASS: restored original appearance and size")
 }
-if args.contains("--matrix") || args.contains("--language-settings") || args.contains("--empty-projects") {
+if args.contains("--matrix") || args.contains("--language-settings") || args.contains("--empty-projects") || args.contains("--open-listed-project") {
     do { try verifyProviderMatrix() } catch { fail(String(describing: error)) }
     exit(0)
 }

@@ -250,6 +250,12 @@ struct SettingsView: View {
                             Text("Open a project to manage its project-specific settings.")
                                 .foregroundStyle(.primary.opacity(0.78))
                                 .accessibilityIdentifier("settings-no-open-projects-message")
+                            Menu("Open Project…", systemImage: "folder") {
+                                listedProjectOptions
+                            }
+                            .contextMenu { listedProjectOptions }
+                            .disabled(studio.busy)
+                            .accessibilityIdentifier("settings-open-listed-project")
                         }
                         .multilineTextAlignment(.center)
                         .padding(.vertical, 24)
@@ -526,6 +532,29 @@ struct SettingsView: View {
             finderExtensionEnabled = FIFinderSyncController.isExtensionEnabled
         }
         .preferredColorScheme(studio.settings.theme == "dark" ? .dark : studio.settings.theme == "light" ? .light : nil)
+    }
+
+    @ViewBuilder
+    private var listedProjectOptions: some View {
+        let projects = ProjectListSort.name.sorted(studio.listedProjects, lastOpened: [:])
+        let names = Dictionary(grouping: projects, by: \.name)
+        if projects.isEmpty {
+            Button("Show All Projects", systemImage: "rectangle.stack") {
+                guard settingsProjects.isEmpty, !studio.busy else { return }
+                openWindow(id: "studio")
+            }
+        } else {
+            ForEach(projects) { project in
+                let label = names[project.name, default: []].count > 1
+                    ? "\(project.name) — \(project.folder?.path ?? project.id)" : project.name
+                Button(label, systemImage: project.isYouTubeURLProject ? "play.rectangle" : "film") {
+                    guard settingsProjects.isEmpty,
+                          let opened = studio.prepareProjectForEditor(project, fromGallery: true) else { return }
+                    openWindow(id: "project-editor", value: ProjectEditorWindowValue.preferredWindow(
+                        opened.id, isPrivate: opened.requiresLocalYouTubePlayback))
+                }
+            }
+        }
     }
 
     @ViewBuilder
