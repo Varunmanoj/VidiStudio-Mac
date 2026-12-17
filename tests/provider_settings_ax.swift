@@ -502,7 +502,11 @@ func verifyProviderMatrix() throws {
                     }
                     let card = dimensions(try field("settings-no-open-projects-card"))
                     let title = dimensions(try field("settings-no-open-projects-title"))
-                    let message = dimensions(try field("settings-no-open-projects-message"))
+                    let messageElement = try field("settings-no-open-projects-message")
+                    guard name(messageElement) == "Open a project to manage its project-specific settings." else {
+                        throw TestFailure("Unexpected No Open Projects message.")
+                    }
+                    let message = dimensions(messageElement)
                     guard card.width >= 140, title.width > 0, message.width > 0,
                           card.insetBy(dx: -1, dy: -1).contains(title),
                           card.insetBy(dx: -1, dy: -1).contains(message),

@@ -247,7 +247,7 @@ struct SettingsView: View {
                             Text("No Open Projects")
                                 .font(.headline)
                                 .accessibilityIdentifier("settings-no-open-projects-title")
-                            Text("Open a project to manage its project-specific playback settings.")
+                            Text("Open a project to manage its project-specific settings.")
                                 .foregroundStyle(.primary.opacity(0.78))
                                 .accessibilityIdentifier("settings-no-open-projects-message")
                         }

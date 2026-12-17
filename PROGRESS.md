@@ -1,3 +1,7 @@
+## 2026-12-17 — 1.0.533 empty Projects wording
+
+The No Open Projects message reads “Open a project to manage its project-specific settings.” The installed 1.0.533 build (533) passed the exact wording and centered layout checks at ordinary and compact widths in Light and Dark. The signed app and Safari, Share and Finder extensions matched versions and passed registration checks for team LLVWNNUV26. Spotlight found only /Applications/VidiStudio.app. The paired Settings, playback and menu suites passed 139 tests.
+
 ## 2026-12-17 — 1.0.532 Settings heading icons and empty Projects alignment
 
 The Settings detail heading uses the same icon as the selected sidebar row. The No Open Projects icon and text center across the full card. The message wraps at compact widths and uses a readable foreground in both appearances. The icons are decorative in the screen-reader tree.
