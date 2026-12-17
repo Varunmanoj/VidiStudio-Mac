@@ -6,6 +6,20 @@ from types import SimpleNamespace
 ENGINE=Path(__file__).resolve().parents[1]/'engine/vidistudio_engine.py'
 sys.path.insert(0,str(ENGINE.parent))
 spec=importlib.util.spec_from_file_location('engine',ENGINE); engine=importlib.util.module_from_spec(spec); spec.loader.exec_module(engine)
+def setUpModule():
+    # Source calls and CLI calls must use the same filter-capable media tools.
+    packaged_engine = os.environ.get('VIDISTUDIO_TEST_ENGINE')
+    media = Path(packaged_engine).resolve().parent / 'media' if packaged_engine else Path('/opt/homebrew/opt/ffmpeg-full/bin')
+    temporary = tempfile.TemporaryDirectory()
+    unittest.addModuleCleanup(temporary.cleanup)
+    env = {'VIDISTUDIO_CONFIG': str(Path(temporary.name) / 'settings.json')}
+    if (media / 'ffmpeg').is_file() and (media / 'ffprobe').is_file():
+        env['PATH'] = str(media) + os.pathsep + os.environ.get('PATH', '')
+    settings = patch.dict(os.environ, env)
+    settings.start()
+    unittest.addModuleCleanup(settings.stop)
+
+
 class Validation(unittest.TestCase):
     def test_manual_descriptions_without_transcript(self):
         project = dict(duration=10, transcript=[], cues=[], exports=[], undoStack=[], redoStack=[], summary='', summaryGenerated=False)
@@ -634,27 +648,42 @@ class Validation(unittest.TestCase):
             for folder in ('metadata','thumbnails','transcript','audio-description','exports'):
                 (root/folder).mkdir()
                 (root/folder/'old').write_text('old generated data')
-            p=dict(id='keep',name='Keep',source='',sourceType='youtube',youtubeURL='original link',
-                   transcript=[1],summary='old',cues=[2],exports=['old'],undoStack=[3])
-            stages=[]
-            def generate(root,p,stage):
+            old_transcript = [dict(id='old-transcript', start=1, end=2, text='Old dialogue')]
+            old_cues = [dict(id='old-description', start=4, end=5, text='Old description')]
+            history = [[dict(id='prior-description', start=6, end=7, text='An earlier edit')]]
+            p = dict(id='keep', name='Keep', duration=10, source='', sourceType='youtube',
+                     youtubeURL='original link', transcript=deepcopy(old_transcript), summary='old',
+                     cues=deepcopy(old_cues), exports=['exports/old'], undoStack=deepcopy(history))
+            new_transcript = [dict(id='new-transcript', start=1, end=2, text='New dialogue')]
+            new_cues = [dict(id='new-description', start=4, end=5, text='New description')]
+            stages = []
+
+            def generate(root, p, stage):
                 stages.append(stage)
-                if stage=='transcribe':
-                    self.assertEqual(p['transcript'],[1])
-                    self.assertEqual(p['summary'],'old')
-                    self.assertEqual(p['cues'],[2])
-                    self.assertEqual(p['exports'],['old'])
-                    self.assertEqual(p['undoStack'],[3])
-                    self.assertTrue((root/'exports/old').exists())
-                    p['transcript']=['new transcript']
-                elif stage=='generate-summary': p['summary']='new summary'
-                else: p['cues']=['new AD']
-            with patch.object(engine,'ai_video',side_effect=generate):
-                engine.parity.execute(SimpleNamespace(command='regenerate-all',start_stage='generate-summary'),root,p,engine)
-            self.assertEqual(stages,['transcribe','generate-summary','generate-ad-cues'])
-            self.assertEqual((p['id'],p['youtubeURL']),('keep','original link'))
-            self.assertEqual(p['summary'],'new summary')
-            self.assertEqual(p['cues'],['new AD'])
+                if stage == 'transcribe':
+                    self.assertEqual(p['transcript'], old_transcript)
+                    self.assertEqual(p['summary'], 'old')
+                    self.assertEqual(p['cues'], old_cues)
+                    self.assertEqual(p['exports'], ['exports/old'])
+                    self.assertEqual(p['undoStack'], history)
+                    p['transcript'] = new_transcript
+                elif stage == 'generate-summary':
+                    p['summary'] = 'new summary'
+                else:
+                    p['cues'] = new_cues
+
+            with patch.object(engine, 'ai_video', side_effect=generate):
+                engine.parity.execute(SimpleNamespace(command='regenerate-all', start_stage='generate-summary'),
+                                      root, p, engine)
+
+            self.assertEqual(stages, ['transcribe', 'generate-summary', 'generate-ad-cues'])
+            self.assertEqual((p['id'], p['youtubeURL']), ('keep', 'original link'))
+            self.assertEqual(p['transcript'], new_transcript)
+            self.assertEqual(p['summary'], 'new summary')
+            self.assertEqual(p['cues'], new_cues)
+            for folder in ('metadata', 'thumbnails', 'transcript', 'audio-description', 'exports'):
+                self.assertEqual((root/folder/'old').read_text(), 'old generated data')
+
 
     def test_individual_analysis_preserves_unrelated_content_and_replaces_description_audio(self):
         original = dict(source='', sourceType='youtube', youtubeURL='https://www.youtube.com/watch?v=abcdefghijk', duration=10,

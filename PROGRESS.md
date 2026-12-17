@@ -1,3 +1,13 @@
+## 2026-12-18 — OpenAI integration engine merge checks
+
+The 1.0.543 packaged engine and its bundled media tools passed all 62 Mac engine tests. The earlier four export errors came from the test process using a different FFmpeg on PATH without the ASS and zscale filters. The engine suite now uses the media tools alongside the requested installed engine, or Homebrew ffmpeg-full for source testing. Regenerate All now tests realistic saved records and checks that all earlier files survive. These adjustments change test setup only.
+
+## 2026-12-18 — 1.0.543 OpenAI narration for descriptions with labels
+
+OpenAI narration skips a leading `Text:` label. The description, its timing, and its saved narration validity check keep the original text. OpenAI still verifies the returned speech against every word sent for narration.
+
+Installed and launched signed macOS 1.0.543, build 543. The matching Safari, Share, and Finder extensions verified registration and signing continuity on team LLVWNNUV26. Spotlight found one app at /Applications/VidiStudio.app. The browser version stays at 1.0.349. The installed engine synthesized three previously failing descriptions with OpenAI GPT Realtime 2.1 Mini and Marin on a disposable project. All clips fit, and the original labels and narration validity markers persisted. Five narration tests, five processing history tests, 48 menu tests, and 76 UI layout tests passed. The broader engine suite had five errors also reproduced on the baseline branch.
+
 ## 2026-12-17 — 1.0.542 restore narration defaults beside the sample
 
 Restore Defaults is beside Play Sample for Apple, Piper, Gemini, OpenAI, Sarvam and ElevenLabs voices, and for the independent Summary voice. The action and its menu stop the active sample and reset the selected source’s tuning. Gemini restores Kore. Sarvam resets the active model’s sound and format settings. ElevenLabs retains its selected model, language and voice. Existing recordings retain their original provider and voice.
