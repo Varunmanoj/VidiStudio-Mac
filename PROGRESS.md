@@ -2,6 +2,8 @@
 
 The 1.0.543 packaged engine and its bundled media tools passed all 62 Mac engine tests. The earlier four export errors came from the test process using a different FFmpeg on PATH without the ASS and zscale filters. The engine suite now uses the media tools alongside the requested installed engine, or Homebrew ffmpeg-full for source testing. Regenerate All now tests realistic saved records and checks that all earlier files survive. These adjustments change test setup only.
 
+The wider regression run also exposed stale test harnesses. Gemini re-analysis fixtures now return the same temporary segment IDs supplied to the provider. The Sarvam preview tests use an isolated model catalogue, and the menu and speech-settings harnesses include their production dependencies. The segment editor harness verifies that the save callback supplies the updated project for synthesis. All 42 affected Mac tests and 41 mirrored tests passed.
+
 ## 2026-12-18 — 1.0.543 OpenAI narration for descriptions with labels
 
 OpenAI narration skips a leading `Text:` label. The description, its timing, and its saved narration validity check keep the original text. OpenAI still verifies the returned speech against every word sent for narration.

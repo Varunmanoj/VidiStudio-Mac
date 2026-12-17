@@ -6,20 +6,24 @@ final class Studio {
     var busy = false
     var savedTranscript: [Segment] = []
     var savedCues: [Segment] = []
-    func saveSegments(_ transcript: [Segment], cues: [Segment]) { savedTranscript = transcript; savedCues = cues }
+    func saveSegments(_ transcript: [Segment], cues: [Segment], didSave: ((StudioProject) -> Void)? = nil) {
+        savedTranscript = transcript
+        savedCues = cues
+        didSave?(StudioProject(transcript: transcript, cues: cues))
+    }
 }
 final class Playback {
     var pending: ((Double) -> Void)?
     func pauseAndCaptureTime(_ action: @escaping (Double) -> Void) { pending = action }
     func finish() { let action = pending; pending = nil; action?(0) }
 }
-struct Project { var transcript = [Segment(id: "t")]; var cues = [Segment(id: "d")] }
+struct StudioProject { var transcript = [Segment(id: "t")]; var cues = [Segment(id: "d")] }
 final class EditorFixture {
     let studio = Studio(); let playback = Playback()
     var captionControlsAvailable = true; var segmentEditMode = false
     var segmentEditorHint = ""
     var segmentToEdit: TranscriptRow?; var segmentBatchToEdit: SegmentEditBatch?
-    var project = Project()
+    var project = StudioProject()
     var transcriptRows: [TranscriptRow] { [TranscriptRow(segment: project.transcript[0]), TranscriptRow(segment: project.cues[0], isDescription: true)] }
     var selectedSegmentIDs: Set<String> = ["t", "d"]
     // PRODUCTION_METHODS
@@ -34,8 +38,10 @@ final class EditorFixture {
             editor.playback.finish()
             precondition(editor.segmentToEdit?.id == row.id && !editor.segmentEditMode)
             row.segment.text = "Changed"
-            editor.saveEditedRows([row])
+            var savedProject: StudioProject?
+            editor.saveEditedRows([row]) { savedProject = $0 }
             precondition((description ? editor.studio.savedCues : editor.studio.savedTranscript).first?.text == "Changed", "View-mode single edits must persist")
+            precondition((description ? savedProject?.cues : savedProject?.transcript)?.first?.text == "Changed", "Synthesis receives the saved project")
             editor.segmentToEdit = nil
             editor.studio.busy = true
             editor.presentSegmentEditor(row)
