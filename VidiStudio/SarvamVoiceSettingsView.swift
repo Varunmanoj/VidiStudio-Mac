@@ -230,6 +230,12 @@ struct SarvamVoiceSettingsView: View {
                         Button("Play Sample") { playSample() }.disabled(sampleVoice == nil || sample.active || sample.preparing || VoiceSampleSession.shared.busy || !studio.settings.hasSarvamApiKey).accessibilityIdentifier("sarvam-sample-play")
                         Button("Stop Sample") { sample.stop() }.disabled(!sample.active).accessibilityIdentifier("sarvam-sample-stop")
                     }
+                NarrationDefaultsButton(id: "sarvam-controls-reset") {
+                    sample.stop()
+                    var profile = selected
+                    profile.restoreTuning(for: model)
+                    studio.voiceSettings.sarvamSpeech.profiles[model] = profile
+                }
                 if sample.preparing { ProgressView().controlSize(.small).accessibilityLabel("Preparing Sarvam sample") }
             }
             if let error = sample.error { Text(error).foregroundStyle(.red) }
@@ -274,11 +280,12 @@ struct SummaryVoiceSettingsView: View {
             SpeechAdjustment(title: "Speech rate", id: "summary-rate", value: field(\.rate), range: 0.5...2, initial: 1, percentage: true)
             SpeechAdjustment(title: "Pitch", id: "summary-pitch", value: field(\.pitch), range: 0.5...2, initial: 1, percentage: true)
             SpeechAdjustment(title: "Speech volume", id: "summary-volume", value: field(\.volume), range: 0...1, initial: 1, percentage: true)
-            Button("Restore Defaults", systemImage: "arrow.counterclockwise") { restoreSummaryControls() }
-                .contextMenu { Button("Restore Defaults") { restoreSummaryControls() }.accessibilityIdentifier("summary-controls-reset") }
             Group {
-                if local.engine == "piper" { PiperVoiceSettingsView(settings: voiceSettings) }
-                else { SystemVoiceBrowser(settings: voiceSettings, menuPrefix: "summary") }
+                if local.engine == "piper" {
+                    PiperVoiceSettingsView(settings: voiceSettings, restoreDefaults: restoreSummaryControls, restoreID: "summary-controls-reset")
+                } else {
+                    SystemVoiceBrowser(settings: voiceSettings, menuPrefix: "summary", restoreDefaults: restoreSummaryControls, restoreID: "summary-controls-reset")
+                }
             }
             .contextMenu {
                 Menu("Summary voice") {

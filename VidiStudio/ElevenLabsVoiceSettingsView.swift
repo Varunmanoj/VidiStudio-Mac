@@ -111,8 +111,34 @@ struct ElevenLabsVoiceSettingsView: View {
         Section {
             adjustments
             SpeechChoice(title:"Audio quality",id:"elevenlabs-format",value:setting(\.format),options:browser.formats.map { ($0.id,$0.name) })
-            action("Restore Voice Defaults","elevenlabs-controls-reset", icon: "arrow.uturn.backward") {
-                var p=ElevenLabsSpeechSettings();p.model=preferences.model;p.voice=preferences.voice;p.voiceName=preferences.voiceName;p.language=preferences.language;p.controls=preferences.controls;studio.voiceSettings.elevenlabsSpeech=p
+            HStack {
+                let voice = browser.voices.first { $0.id == preferences.voice && $0.hasDemo }
+                let active = voice.map { browser.playing == $0.id || browser.preparing == $0.id } ?? false
+                Button(active ? "Stop Sample" : "Play Sample", systemImage: active ? "stop.circle" : "play.circle") {
+                    if active { browser.stop() }
+                    else if let voice { browser.play(voice, key: key, model: preferences.model, language: preferences.language) }
+                }
+                .disabled(voice == nil || (!active && VoiceSampleSession.shared.busy))
+                .contextMenu {
+                    Button("Play Sample", systemImage: "play.circle") {
+                        if let voice { browser.play(voice, key: key, model: preferences.model, language: preferences.language) }
+                    }.disabled(voice == nil || VoiceSampleSession.shared.busy)
+                    Button("Stop Sample", systemImage: "stop.circle") { browser.stop() }.disabled(!active)
+                }
+                NarrationDefaultsButton(id: "elevenlabs-controls-reset") {
+                    browser.stop()
+                    let defaults = ElevenLabsSpeechSettings()
+                    var profile = preferences
+                    profile.stability = defaults.stability
+                    profile.stabilityMode = defaults.stabilityMode
+                    profile.similarity = defaults.similarity
+                    profile.style = defaults.style
+                    profile.speed = defaults.speed
+                    profile.cloneStrength = defaults.cloneStrength
+                    profile.speakerBoost = defaults.speakerBoost
+                    profile.format = defaults.format
+                    studio.voiceSettings.elevenlabsSpeech = profile
+                }
             }
         } header: { Text("Voice Controls").accessibilityHeading(.h2) }
         }

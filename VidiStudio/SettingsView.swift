@@ -354,14 +354,6 @@ struct SettingsView: View {
                         speechSlider("Speech rate", value: $studio.voiceSettings.systemSpeechRate, range: 0.5...2.0)
                         speechSlider("Pitch", value: $studio.voiceSettings.systemSpeechPitch, range: 0.5...2.0)
                         speechSlider("Speech volume", value: $studio.voiceSettings.systemSpeechVolume, range: 0...1.0)
-                        Button("Restore Defaults", systemImage: "arrow.counterclockwise") {
-                            studio.voiceSettings.restoreSystemSpeechDefaults()
-                        }
-                        .accessibilityHint("Restores speech rate, pitch, and volume to their original values")
-                        .contextMenu {
-                            Button("Restore Defaults") { studio.voiceSettings.restoreSystemSpeechDefaults() }
-                                .accessibilityIdentifier("restore-speech-defaults-menu")
-                        }
                     } header: { Text("Voice controls").accessibilityAddTraits(.isHeader).accessibilityHeading(.h2) }
                     PiperVoiceSettingsView(settings: $studio.voiceSettings)
                 }
@@ -370,14 +362,6 @@ struct SettingsView: View {
                         speechSlider("Speech rate", value: $studio.voiceSettings.systemSpeechRate, range: 0.5...2.0)
                         speechSlider("Pitch", value: $studio.voiceSettings.systemSpeechPitch, range: 0.5...2.0)
                         speechSlider("Speech volume", value: $studio.voiceSettings.systemSpeechVolume, range: 0...1.0)
-                        Button("Restore Defaults", systemImage: "arrow.counterclockwise") {
-                            studio.voiceSettings.restoreSystemSpeechDefaults()
-                        }
-                        .accessibilityHint("Restores speech rate, pitch, and volume to their original values")
-                        .contextMenu {
-                            Button("Restore Defaults") { studio.voiceSettings.restoreSystemSpeechDefaults() }
-                                .accessibilityIdentifier("restore-speech-defaults-menu")
-                        }
                     } header: { Text("Voice controls").accessibilityAddTraits(.isHeader).accessibilityHeading(.h2) }
                     SystemVoiceBrowser(settings: $studio.voiceSettings)
                 }
@@ -724,19 +708,38 @@ struct SettingsView: View {
         )
     }
 
-    private func speechSlider(_ title: String, value: Binding<Double>, range: ClosedRange<Double>) -> some View {
-        LabeledContent(title) {
-            HStack {
-                Slider(value: value, in: range, step: 0.05)
-                    .frame(minWidth: 100, idealWidth: 220, maxWidth: 280)
-                    .accessibilityLabel(title)
-                    .accessibilityValue(value.wrappedValue.formatted(.percent.precision(.fractionLength(0))))
-                Text(value.wrappedValue, format: .percent.precision(.fractionLength(0)))
-                    .foregroundStyle(.secondary)
-                    .monospacedDigit()
-                    .frame(width: 48, alignment: .trailing)
-            }
+}
+
+// Use the same slider and percentage layout for local and OpenAI voice controls.
+func speechSlider(_ title: String, value: Binding<Double>, range: ClosedRange<Double>,
+                  step: Double = 0.05, id: String? = nil) -> some View {
+    LabeledContent(title) {
+        HStack {
+            Slider(value: value, in: range, step: step)
+                .frame(minWidth: 100, idealWidth: 220, maxWidth: 280)
+                .accessibilityLabel(title)
+                .accessibilityValue(value.wrappedValue.formatted(.percent.precision(.fractionLength(0))))
+                .accessibilityIdentifier(id ?? title)
+            Text(value.wrappedValue, format: .percent.precision(.fractionLength(0)))
+                .foregroundStyle(.secondary)
+                .monospacedDigit()
+                .frame(width: 48, alignment: .trailing)
+                .accessibilityHidden(true)
         }
+    }
+}
+
+struct NarrationDefaultsButton: View {
+    let id: String
+    let action: () -> Void
+
+    var body: some View {
+        Button("Restore Defaults", systemImage: "arrow.counterclockwise", action: action)
+            .accessibilityIdentifier(id)
+            .contextMenu {
+                Button("Restore Defaults", systemImage: "arrow.counterclockwise", action: action)
+                    .accessibilityIdentifier(id + "-menu")
+            }
     }
 }
 

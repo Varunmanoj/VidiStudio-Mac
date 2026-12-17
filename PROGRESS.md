@@ -1,3 +1,17 @@
+## 2026-12-17 — 1.0.542 restore narration defaults beside the sample
+
+Restore Defaults is beside Play Sample for Apple, Piper, Gemini, OpenAI, Sarvam and ElevenLabs voices, and for the independent Summary voice. The action and its menu stop the active sample and reset the selected source’s tuning. Gemini restores Kore. Sarvam resets the active model’s sound and format settings. ElevenLabs retains its selected model, language and voice. Existing recordings retain their original provider and voice.
+
+The signed 1.0.542 build and three matching native extensions installed and passed sign, registration and single-app checks on team LLVWNNUV26. The browser version stayed at 1.0.349. The 137 focused tests and paired desktop checks passed. The Mac screen lock prevented the final 1.0.542 reset-button accessibility run. Slider and Descriptions row checks passed on the installed 1.0.541 build.
+
+## 2026-12-17 — 1.0.541 OpenAI narration sliders and segment voices
+
+Speech rate, Pitch and Speech volume use native sliders, visible percentages and checked context menus. The selected video source stores its own values. OpenAI applies rate in Realtime speech. The engine applies pitch and volume locally and keeps the existing timing check. At 100%, older clips and choices retain their original signature. Description and AD Transcript rows announce the saved voice and provider or the configured voice for generation when audio is missing.
+
+The signed 1.0.541 build and all three matching native extensions installed on team LLVWNNUV26. The browser release stays at 1.0.349. Installed accessibility tests adjusted and restored the sliders and checked each percentage menu in Light and Dark. In the existing test project, native Descriptions rows exposed both saved OpenAI narration identity and the voice for generation without editing content.
+
+The 137 focused source tests passed, including FFmpeg pitch and gain measurement, retained timing fit and legacy choices. Real OpenAI sample and tuned segment generation passed on the previous package with the same engine code. The 1.0.541 installed engine saved Marin and Cedar on different test segments. A byte comparison verified that generating Cedar preserved the original Marin recording. A second live test kept its original OpenAI Marin audio while adding Apple Samantha to another segment, with both provider and voice identities saved.
+
 ## 2026-12-17 — 1.0.539 segment actions and OpenAI narration timing
 
 The audio-description right-click menu groups segment and audio-only deletion under Delete. Edit Audio Description Segment has a lower-left waveform action that saves valid edits before synthesizing that cue, with the Resynthesize Audio label when audio exists. The import action is named Import Segment Audio throughout the desktop commands and website Help.

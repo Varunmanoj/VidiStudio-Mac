@@ -230,14 +230,12 @@ extension Segment {
         return raw.lowercased().hasPrefix("default:") ? "System default" : raw
     }
 
-    var narrationVoiceSummary: String? {
-        guard audio != nil else { return nil }
-        if audioOrigin == "imported" {
+    func savedNarrationLabel(voice: String?, engine: String?) -> String {
+        if audioOrigin == "imported" || engine == "imported" {
             return "Imported audio" + (audioSourceName.map { " · \($0)" } ?? "")
         }
-        guard let engine = resolvedAudioEngine ?? (audio != nil ? "unknown" : nil),
-              let voice = resolvedAudioVoice ?? (audio != nil ? "Unknown voice" : nil) else { return nil }
-        return NarrationVoiceFormatting.combinedLabel(voice: voice, engine: engine)
+        return NarrationVoiceFormatting.combinedLabel(voice: resolvedAudioVoice ?? voice ?? "Unknown voice",
+                                                     engine: resolvedAudioEngine ?? engine)
     }
 }
 struct GeminiModelOption: Identifiable, Hashable {
@@ -415,7 +413,7 @@ enum NarrationVoiceFormatting {
         case "elevenlabs": return "ElevenLabs Voices"
         case "sarvam": return "Sarvam Voices"
         case "openai": return "OpenAI Voices"
-        case "gemini": return "Gemini Voices"
+        case "gemini", "gemini-developer": return "Gemini Voices"
         case "system": return "Apple Voices"
         case "windows-core": return "Windows OneCore"
         case "sapi5": return "Windows SAPI 5"
@@ -455,7 +453,8 @@ enum NarrationVoiceFormatting {
     }
 
     static func combinedLabel(voice: String?, engine: String?) -> String {
-        "\(voiceDisplayName(voice)) (\(engineDisplayName(engine)))"
+        let name = voiceDisplayName(voice)
+        return "\(engine == "openai" ? name.capitalized : name) (\(engineDisplayName(engine)))"
     }
 
     static func isSystemDefaultVoice(_ voice: String) -> Bool {
@@ -1293,6 +1292,9 @@ struct StudioSettings: Codable, Equatable {
     var openAIKeyValid = false
     var openAISpeechModel = "gpt-realtime-2.1-mini"
     var openAIVoice = "marin"
+    var openAISpeechRate: Int?
+    var openAISpeechPitch: Int?
+    var openAISpeechVolume: Int?
     var openAIKey: String { KeychainStore.openAI.read() ?? "" }
     // Preserve inactive account-branch preferences when opening the same local settings here.
     var managedSelections: [String: String]?
@@ -1398,7 +1400,11 @@ struct StudioSettings: Codable, Equatable {
     static var url: URL { FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support/VidiStudio/config.json") }
 
     var narrationSignature: String {
-        if ttsMode == "openai" { return "openai|\(openAIVoice)|\(openAISpeechModel)" }
+        if ttsMode == "openai" {
+            let base = "openai|\(openAIVoice)|\(openAISpeechModel)"
+            let tuning = [openAISpeechRate ?? 100, openAISpeechPitch ?? 100, openAISpeechVolume ?? 100]
+            return tuning.allSatisfy { $0 == 100 } ? base : base + "|" + tuning.map(String.init).joined(separator: "|")
+        }
         if ttsMode == "elevenlabs" { return (elevenlabsSpeech ?? ElevenLabsSpeechSettings()).signature }
         if ttsMode == "sarvam" { return sarvamSpeech.signature }
         if isGeminiNarration {

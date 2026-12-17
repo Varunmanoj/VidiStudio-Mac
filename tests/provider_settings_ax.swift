@@ -143,6 +143,20 @@ if args.contains("--project-language") {
     print("PASS: Project Language is directly editable below the provider and exposes language choices on first open.")
     exit(0)
 }
+if args.contains("--description-voices") {
+    guard let editor = (get(app, "AXWindows") as? [AXUIElement])?.first(where: {
+        text($0, "AXIdentifier").hasPrefix("project-editor-") && title($0).hasSuffix("— Descriptions")
+    }) else { fail("Open Descriptions in a local project with saved OpenAI audio and at least one missing recording.") }
+    _ = running.activate(options: [])
+    perform(editor, "AXRaise")
+    let labels = tree(editor).map(title)
+    guard labels.contains(where: { $0.contains("Voice · ") && $0.contains("(OpenAI Voices)") }),
+          labels.contains(where: { $0.contains("Voice for generation · ") }) else {
+        fail("The native row labels did not identify both a saved OpenAI voice and the voice for generation.")
+    }
+    print("PASS: Description row accessibility identifies the saved OpenAI voice and the configured voice for missing audio.")
+    exit(0)
+}
 if args.contains("--tabs") {
     guard let target = (get(app,"AXWindows") as? [AXUIElement])?.first(where: {
         text($0, "AXIdentifier").hasPrefix("project-editor-") && title($0).hasSuffix("— Transcript")
@@ -494,6 +508,70 @@ func verifyProviderMatrix() throws {
         print("Verified choices, availability and one selection", id)
     }
     cancelMenu()
+    if args.contains("--openai-tuning") {
+        let initialAppearance = text(try appearance(), "AXValue")
+        defer { try? setAppearance(initialAppearance) }
+        for style in ["Light", "Dark"] {
+            try setAppearance(style)
+            try section("Narration")
+            let engine = try field("narration-engine")
+            try scroll(engine, "Speech engine")
+            guard text(engine, "AXValue") == "OpenAI Voices" else {
+                throw TestFailure("Select OpenAI Voices for the source being checked.")
+            }
+            let ids = ["openai-voice", "openai-speech-rate", "openai-speech-pitch", "openai-speech-volume"]
+            let shown = tree(window).map { text($0, "AXIdentifier") }.filter(ids.contains)
+            guard shown == ids else { throw TestFailure("Incorrect OpenAI voice and tuning traversal order: \(shown)") }
+            for (id, label, values) in [
+                ("openai-speech-rate", "Speech rate", Array(stride(from: 50, through: 150, by: 10))),
+                ("openai-speech-pitch", "Pitch", Array(stride(from: 80, through: 120, by: 5))),
+                ("openai-speech-volume", "Speech volume", Array(stride(from: 10, through: 100, by: 10)))
+            ] {
+                let picker = try field(id)
+                guard text(picker, "AXRole") == "AXSlider", name(picker) == label,
+                      let original = get(picker, "AXValue") else {
+                    throw TestFailure("Missing OpenAI slider, named percentage, or accessible value for \(id)")
+                }
+                try scroll(picker, label, focus: true)
+                let atMaximum = CFEqual(original, get(picker, "AXMaxValue")) || text(picker, "AXValue") == "\(values.last!)%"
+                let forward = atMaximum ? "AXDecrement" : "AXIncrement"
+                let reverse = atMaximum ? "AXIncrement" : "AXDecrement"
+                perform(picker, forward)
+                wait()
+                guard let changed = get(picker, "AXValue"), !CFEqual(original, changed) else {
+                    throw TestFailure("Could not adjust the native slider for \(id)")
+                }
+                perform(picker, reverse)
+                wait()
+                guard let restored = get(picker, "AXValue"), CFEqual(original, restored) else {
+                    throw TestFailure("Could not restore the \(id) slider value")
+                }
+                try checkMenu(id, expected: values.map { "\($0)%" })
+            }
+            let restore = try field("openai-controls-reset")
+            let play = try field("openai-voice-sample")
+            try scroll(restore, "Restore Defaults", focus: true)
+            guard name(restore) == "Restore Defaults", dimensions(play).midX < dimensions(restore).midX,
+                  abs(dimensions(play).midY - dimensions(restore).midY) < 8 else {
+                throw TestFailure("Restore Defaults must be next to Play Sample.")
+            }
+            let sliders = try ids.dropFirst().map { try field($0) }
+            let originals = sliders.compactMap { get($0, "AXValue") }
+            if originals.count == sliders.count && originals.allSatisfy({
+                ($0 as? String)?.contains("100") == true || ($0 as? NSNumber)?.doubleValue == 1
+            }) {
+                for slider in sliders { perform(slider, "AXDecrement") }
+                wait()
+                perform(restore, "AXPress")
+                wait()
+                guard zip(sliders, originals).allSatisfy({ slider, original in
+                    get(slider, "AXValue").map { CFEqual($0, original) } ?? false
+                }) else { throw TestFailure("Restore Defaults did not reset all three sliders.") }
+            }
+            print("PASS: OpenAI narration tuning and Restore Defaults in", style)
+        }
+        return
+    }
     if args.contains("--language-settings") {
         try section("AI")
         let provider = try field("local-ai-provider")
@@ -859,7 +937,7 @@ func verifyProviderMatrix() throws {
     try section("AI")
     print("PASS: restored original appearance and size")
 }
-if args.contains("--matrix") || args.contains("--language-settings") || args.contains("--empty-projects") || args.contains("--open-listed-project") || args.contains("--project-picker-sources") {
+if args.contains("--matrix") || args.contains("--openai-tuning") || args.contains("--language-settings") || args.contains("--empty-projects") || args.contains("--open-listed-project") || args.contains("--project-picker-sources") {
     do { try verifyProviderMatrix() } catch { fail(String(describing: error)) }
     exit(0)
 }

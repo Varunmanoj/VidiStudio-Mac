@@ -2017,9 +2017,10 @@ private struct TranscriptRow: Identifiable, Hashable {
     let isDescription: Bool
     var textProvider = "unknown"
     var narrationProvider = "missing"
+    var narrationLabel: String?
     var providerLabel: String {
         let name = "Text · " + SegmentProvider.title(textProvider)
-        return isDescription ? name + "   Voice · " + SegmentProvider.title(narrationProvider) : name
+        return narrationLabel.map { name + "\n" + $0 } ?? name
     }
     var id: String { (isDescription ? "ad:" : "transcript:") + segment.id }
     var kind: String { isDescription ? "Audio description" : "Transcript" }
@@ -2210,11 +2211,25 @@ struct ProjectEditor: View {
             let kind = descriptions ? "descriptions" : "transcript"
             let id = project.activeLanguageResultID(kind)
             let result = project.savedLanguageResults.first { $0.id == id }
+            let configuredVoice = descriptions
+                ? studio.settings.narration(forYouTube: project.isYouTubeURLProject).currentNarrationSummary : ""
             return segments.map { segment in
                 let text = result?.contributor(segment, channel: "text") ?? "unknown"
-                let audio = descriptions && segment.audio.map { project.hasFile($0) } == true
-                let voice = audio ? result?.contributor(segment, channel: "narration") ?? "unknown" : "missing"
-                return TranscriptRow(segment: segment, isDescription: descriptions, textProvider: text, narrationProvider: voice)
+                let hasAudio = descriptions && segment.audio.map { project.hasFile($0) } == true
+                let provider = hasAudio ? result?.contributor(segment, channel: "narration") ?? "unknown" : "missing"
+                let narrationLabel: String?
+                if !descriptions {
+                    narrationLabel = nil
+                } else if hasAudio {
+                    let step = segment.processing?.narration.flatMap { result?.processingSteps?[$0] }
+                    let earlier = result?.earlierFact(segment, channel: "narration")
+                    narrationLabel = "Voice · " + segment.savedNarrationLabel(
+                        voice: step?.voice ?? earlier?.voice, engine: step?.provider ?? earlier?.provider)
+                } else {
+                    narrationLabel = "Voice for generation · " + configuredVoice
+                }
+                return TranscriptRow(segment: segment, isDescription: descriptions, textProvider: text,
+                                     narrationProvider: provider, narrationLabel: narrationLabel)
             }
         }
         let dialogue = tab == "descriptions" ? [] : rows(project.transcript, descriptions: false)
@@ -3454,7 +3469,6 @@ struct ProjectEditor: View {
                                             cue: cue,
                                             project: project
                                         ),
-                                        detail: cue.narrationVoiceSummary,
                                         adNumber: adNumber,
                                         isNarrating: isNarratingCue,
                                         isQueued: isQueuedCue

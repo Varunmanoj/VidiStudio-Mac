@@ -20,6 +20,17 @@ struct SarvamVoicePreferences: Codable, Equatable {
         value.voice = model == "bulbul:v2" ? "anushka" : model == "bulbul:v3" ? "shubh" : model == "bulbul:v4-flash" ? "shubh_enhi_ads" : ""
         return value
     }
+
+    mutating func restoreTuning(for model: String) {
+        let defaults = Self.defaults(model)
+        pace = defaults.pace
+        temperature = defaults.temperature
+        pitch = defaults.pitch
+        loudness = defaults.loudness
+        preprocessing = defaults.preprocessing
+        sampleRate = defaults.sampleRate
+        codec = defaults.codec
+    }
 }
 
 struct SarvamSpeechSettings: Codable, Equatable {

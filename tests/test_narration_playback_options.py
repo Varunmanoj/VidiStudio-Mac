@@ -18,8 +18,8 @@ class NarrationPlaybackOptions(unittest.TestCase):
             self.assertNotIn('allowsGeminiNarration', source)
         self.assertIn('Label("Apple Voices", systemImage: "speaker.wave.2").tag("system")', settings)
         self.assertIn('Label("Piper Voices", systemImage: "waveform.circle").tag("piper")', settings)
-        self.assertIn('Label("Gemini Voices", systemImage: "sparkles").tag("gemini")', settings)
-        self.assertIn('Label("OpenAI Voices", systemImage: "waveform").tag("openai")', settings)
+        self.assertIn('Label("Gemini Voices", systemImage: "sparkle").tag("gemini")', settings)
+        self.assertIn('Label("OpenAI Voices", systemImage: "circle.circle").tag("openai")', settings)
         self.assertIn('if studio.voiceSettings.ttsMode == "openai" { OpenAIVoiceSettings(studio: studio) }', settings)
         # Choice belongs in source-specific Settings. The overview reports the effective profile.
         self.assertIn('statistic("Speech engine", value: NarrationVoiceFormatting.engineDisplayName(studio.projectSpeech.currentNarrationEngine))', overview)
@@ -39,7 +39,7 @@ class NarrationPlaybackOptions(unittest.TestCase):
         self.assertIn('var ttsMode = "system" {', source)
         self.assertIn('var narrationPlayback = "generated" {', source)
         self.assertIn('let migratedNarrationPlayback = settings.normalizeNarrationPlayback()', source)
-        self.assertIn('case "gemini": return "Gemini Voices"', source)
+        self.assertIn('case "gemini", "gemini-developer": return "Gemini Voices"', source)
         self.assertIn('case "system": return "Apple Voices"', source)
 
     def test_windows_switches_gemini_to_generated_playback(self):

@@ -294,7 +294,7 @@ private enum GeminiVoiceLibrary {
     private var directories: [URL] = []
     private func cacheKey(_ settings: StudioSettings, _ text: String) -> String {
         // Session-only key; never logged or persisted.
-        if settings.ttsMode == "openai" { return [settings.ttsMode, settings.openAISpeechModel, settings.openAIVoice, text].joined(separator: "\u{0}") }
+        if settings.ttsMode == "openai" { return [settings.narrationSignature, text].joined(separator: "\u{0}") }
         return [settings.aiProvider, settings.vertexAuth, settings.vertexProject, settings.vertexModels["tts_audio"] ?? "", settings.apiVersion, settings.models["tts_audio"] ?? "", settings.geminiNarrationVoice.id, settings.prompts["tts_audio"]?["user_prompt"] ?? "", text].joined(separator: "\u{0}")
     }
     func hasCached(settings: StudioSettings, text: String) -> Bool { cache[cacheKey(settings, text)].map { FileManager.default.fileExists(atPath: $0.path) } ?? false }
@@ -423,6 +423,10 @@ struct GeminiVoiceBrowser: View {
                     .help("Play sample of Gemini voice \(studio.voiceSettings.geminiNarrationVoice.name)")
                     .requiresInternet(preview.loading || preview.playing || preview.hasCached(settings: studio.voiceSettings, text: sample) ? nil : .gemini)
                     .accessibilityLabel((preview.loading || preview.playing ? "Stop sample of " : "Play sample of ") + "Gemini voice " + studio.voiceSettings.geminiNarrationVoice.name)
+                NarrationDefaultsButton(id: "gemini-controls-reset") {
+                    preview.stop()
+                    studio.voiceSettings.geminiNarrationVoice = GeminiNarrationVoice(id: "Kore", name: "Kore")
+                }
                 if preview.loading { ProgressView().controlSize(.small).accessibilityLabel("Generating voice sample") }
             }
             if let error = preview.error { Text(error).foregroundStyle(.red).accessibilityLabel("Voice preview error: \(error)") }

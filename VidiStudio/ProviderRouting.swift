@@ -7,6 +7,9 @@ struct NarrationPreferences: Codable, Equatable {
     var geminiVoiceName: String?
     var openAISpeechModel: String
     var openAIVoice: String
+    var openAISpeechRate: Int?
+    var openAISpeechPitch: Int?
+    var openAISpeechVolume: Int?
     var piperVoice: String
     var systemVoice: String
     var systemSpeechRate: Double
@@ -23,6 +26,9 @@ struct NarrationPreferences: Codable, Equatable {
         geminiVoiceName = s.geminiVoiceName
         openAISpeechModel = s.openAISpeechModel
         openAIVoice = s.openAIVoice
+        openAISpeechRate = s.openAISpeechRate
+        openAISpeechPitch = s.openAISpeechPitch
+        openAISpeechVolume = s.openAISpeechVolume
         piperVoice = s.piperVoice
         systemVoice = s.systemVoice
         systemSpeechRate = s.systemSpeechRate
@@ -44,6 +50,9 @@ struct NarrationPreferences: Codable, Equatable {
         s.geminiVoiceName = geminiVoiceName
         s.openAISpeechModel = openAISpeechModel
         s.openAIVoice = openAIVoice
+        s.openAISpeechRate = openAISpeechRate
+        s.openAISpeechPitch = openAISpeechPitch
+        s.openAISpeechVolume = openAISpeechVolume
         s.sarvamSpeech = sarvamSpeech
         s.elevenlabsSpeech = elevenlabsSpeech
         s.summarySpeech = summarySpeech

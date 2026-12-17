@@ -207,6 +207,8 @@ enum SystemSpeechUtterance {
 struct SystemVoiceBrowser: View {
     @Binding var settings: StudioSettings
     var menuPrefix = "local"
+    var restoreDefaults: (() -> Void)? = nil
+    var restoreID = "restore-speech-defaults"
     @FocusState private var voiceSearchFocused: Bool
     @State private var catalog = SystemVoiceCatalog()
     @State private var language = "all"
@@ -293,6 +295,11 @@ struct SystemVoiceBrowser: View {
                     }
                 }
                 .disabled(VoiceSampleSession.shared.busy && !catalog.isPlayingSample)
+                NarrationDefaultsButton(id: restoreID) {
+                    catalog.stop()
+                    if let restoreDefaults { restoreDefaults() }
+                    else { settings.restoreSystemSpeechDefaults() }
+                }
             }
             HStack {
                 Button("Refresh Voices") { Task { await catalog.refresh() } }.accessibilityIdentifier(menuPrefix + "-voices-refresh")

@@ -369,6 +369,36 @@ struct OpenAIVoiceSettings: View {
         guard active else { return }
         preview.stop()
     }
+    private var canTune: Bool { studio.canSelectProvider("openai", task: "tts_audio") }
+
+    private func tuningSlider(_ title: String, id: String, value: Binding<Int?>,
+                              range: ClosedRange<Int>, step: Int, icon: String) -> some View {
+        let choices = Array(stride(from: range.lowerBound, through: range.upperBound, by: step))
+        let selection = Binding<Double> {
+            let percent = value.wrappedValue ?? 100
+            return Double(choices.contains(percent) ? percent : 100) / 100
+        } set: { next in
+            guard canTune else { return }
+            let percent = Int((next * 100).rounded())
+            if choices.contains(percent) { value.wrappedValue = percent }
+        }
+        return speechSlider(title, value: selection,
+                            range: Double(range.lowerBound) / 100...Double(range.upperBound) / 100,
+                            step: Double(step) / 100, id: id)
+            .disabled(!canTune)
+            .contextMenu {
+                ForEach(choices, id: \.self) { percent in
+                    Toggle("\(percent)%", systemImage: icon, isOn: Binding {
+                        Int((selection.wrappedValue * 100).rounded()) == percent
+                    } set: { checked in
+                        if checked { selection.wrappedValue = Double(percent) / 100 }
+                    })
+                    .disabled(!canTune)
+                    .accessibilityIdentifier(id + "-" + String(percent))
+                }
+            }
+    }
+
     var body: some View {
         Section {
             Text("OpenAI voices are AI-generated.").font(.callout)
@@ -380,6 +410,12 @@ struct OpenAIVoiceSettings: View {
             ProviderChoice(title: "Voice", id: "openai-voice", value: $studio.voiceSettings.openAIVoice,
                            options: (OpenAICatalog.bundled?.voices ?? []).map { ($0, $0.capitalized) }, icon: "waveform",
                            enabled: studio.canSelectProvider("openai", task: "tts_audio"))
+            tuningSlider("Speech rate", id: "openai-speech-rate", value: $studio.voiceSettings.openAISpeechRate,
+                         range: 50...150, step: 10, icon: "speedometer")
+            tuningSlider("Pitch", id: "openai-speech-pitch", value: $studio.voiceSettings.openAISpeechPitch,
+                         range: 80...120, step: 5, icon: "waveform")
+            tuningSlider("Speech volume", id: "openai-speech-volume", value: $studio.voiceSettings.openAISpeechVolume,
+                         range: 10...100, step: 10, icon: "speaker.wave.2")
             TextField("Sample text", text: $sample, axis: .vertical).lineLimit(2...4)
             HStack {
                 Button(active ? "Stop Sample" : "Play Sample", systemImage: active ? "stop.circle" : "play.circle") {
@@ -391,12 +427,19 @@ struct OpenAIVoiceSettings: View {
                     Button("Play Sample", systemImage: "play.circle", action: play).disabled(!canPlay)
                     Button("Stop Sample", systemImage: "stop.circle", action: stop).disabled(!active)
                 }
+                NarrationDefaultsButton(id: "openai-controls-reset") {
+                    preview.stop()
+                    var settings = studio.voiceSettings
+                    settings.openAISpeechRate = nil
+                    settings.openAISpeechPitch = nil
+                    settings.openAISpeechVolume = nil
+                    studio.voiceSettings = settings
+                }
                 if preview.loading { ProgressView().controlSize(.small).accessibilityLabel("Generating voice sample") }
             }
             if let error = preview.error { Text(error).foregroundStyle(.red) }
         } header: { Label("OpenAI Voices", systemImage: "circle.circle").accessibilityAddTraits(.isHeader).accessibilityHeading(.h2) }
-        .onChange(of: studio.voiceSettings.openAIVoice) { _, _ in preview.stop() }
-        .onChange(of: studio.voiceSettings.openAISpeechModel) { _, _ in preview.stop() }
+        .onChange(of: studio.voiceSettings.narrationSignature) { _, _ in preview.stop() }
         .onChange(of: studio.voiceSettingsSource) { _, _ in preview.stop() }
         .onChange(of: sample) { _, _ in preview.stop() }
         .onReceive(Timer.publish(every: 0.3, on: .main, in: .common).autoconnect()) { _ in preview.updatePlayback() }
