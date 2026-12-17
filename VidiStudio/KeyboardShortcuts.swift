@@ -128,7 +128,7 @@ final class EditorShortcutActions {
         case "segment-one-preview-stop": return "Stop Narration"
         case "segment-one-synthesize": return (hasAudio ?? selectedSegmentHasAudio) ? "Regenerate Segment Narration" : "Synthesize This Segment"
         case "segment-one-rewrite": return "Rewrite to Fit"
-        case "segment-one-import-audio": return "Import Narration Audio…"
+        case "segment-one-import-audio": return "Import Segment Audio…"
         case "segment-one-delete-audio": return "Delete Segment Audio…"
         case "segment-one-reanalyze": return "Re-Analyze This Segment…"
         case "segment-one-delete": return "Delete Segment…"

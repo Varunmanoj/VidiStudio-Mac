@@ -1,3 +1,11 @@
+## 2026-12-17 — 1.0.539 segment actions and OpenAI narration timing
+
+The audio-description right-click menu groups segment and audio-only deletion under Delete. Edit Audio Description Segment has a lower-left waveform action that saves valid edits before synthesizing that cue, with the Resynthesize Audio label when audio exists. The import action is named Import Segment Audio throughout the desktop commands and website Help.
+
+The OpenAI engine now fits modest overruns using FFmpeg tempo adjustment up to 1.5×, preserving pitch, all words and the segment’s timing. An overrun that cannot fit reports the same duration-specific error used by Gemini and local voices. The affected project’s recoverable results showed a 1.4-second recording for the 1.12-second first description. The signed 1.0.539 (539) engine generated 1.071 seconds of real OpenAI narration in a disposable copy of that timing. A separate 0.35-second live request returned the ordinary segment timing error. The user’s project was inspected read-only.
+
+The signed app and matching Safari, Share and Finder extensions installed and passed sign/registration checks for team LLVWNNUV26. Spotlight found only /Applications/VidiStudio.app. The 140 focused tests passed, including real FFmpeg timing fit, unfit audio, menu parity and viewport geometry. The Mac screen lock blocked installed segment-dialog and submenu UI inspection. The website Help built and passed searchable navigation in light desktop and dark compact layouts on the feature branch.
+
 ## 2026-12-17 — 1.0.536 spoken project sources
 
 Open Project, Project settings for, and the grid and list in All Projects expose the project name followed by its source for screen readers. The labels use Local video, YouTube video or Cloud Storage video. The project name remains the visible label.

@@ -4384,7 +4384,7 @@ final class StudioModel {
             present(.projectSave, technicalDetails: error.localizedDescription, context: "Save Audio Description segments")
         }
     }
-    func saveSegments(_ transcript: [Segment], cues: [Segment]) {
+    func saveSegments(_ transcript: [Segment], cues: [Segment], didSave: ((StudioProject) -> Void)? = nil) {
         guard let project = selected, !busy else { return }
         struct EditableSegments: Encodable {
             let transcript: [Segment]
@@ -4395,7 +4395,9 @@ final class StudioModel {
         do {
             try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
             try JSONEncoder().encode(EditableSegments(transcript: transcript, cues: cues)).write(to: input, options: .atomic)
-            execute("save-segments", extra: ["--input", input.path], project: project, cleanupURL: directory)
+            execute("save-segments", extra: ["--input", input.path], project: project, cleanupURL: directory) { saved in
+                if let saved { didSave?(saved) }
+            }
         } catch {
             try? FileManager.default.removeItem(at: directory)
             present(.projectSave, technicalDetails: error.localizedDescription, context: "Save transcript and Audio Description segments")

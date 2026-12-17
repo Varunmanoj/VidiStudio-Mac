@@ -2164,6 +2164,7 @@ struct ProjectEditor: View {
     @State private var segmentEditorHint = ""
     @State private var validationRequest: (() -> Void)?
     @State private var segmentToEdit: TranscriptRow?
+    @State private var pendingSegmentSynthesis: (() -> Void)?
     @State private var segmentBatchToEdit: SegmentEditBatch?
     @State private var segmentEditMode = false
     @State private var selectedSegmentIDs: Set<String> = []
@@ -2792,8 +2793,26 @@ struct ProjectEditor: View {
         let readFrameAction: ((Double) -> Void)? = !project.requiresLocalYouTubePlayback && (tab == "descriptions" || tab == "ad-transcript") && row.isDescription
             ? { timestamp in readFrameForSegment(at: timestamp) }
             : nil
+        let originalCue = row.isDescription ? project.cues.first { $0.id == row.segment.id } : nil
         return SegmentEditor(
             row: row,
+            originalCue: originalCue,
+            audioStatus: originalCue.map { SynchronizedAudioStatus.resolve(cue: $0, project: project) } ?? .notGenerated,
+            narrationReady: canCreateSegment && studio.narrationReady,
+            narrationService: studio.projectSpeech.narrationService,
+            synthesize: { draft in
+                guard let originalCue else { return }
+                pendingSegmentSynthesis = {
+                    guard studio.selected?.id == project.id, canCreateSegment, studio.narrationReady else { return }
+                    if draft.segment == originalCue {
+                        synthesizeSegmentNarration(originalCue.id, in: project)
+                    } else {
+                        saveEditedRows([draft]) { saved in
+                            synthesizeSegmentNarration(originalCue.id, in: saved)
+                        }
+                    }
+                }
+            },
             soundWhenTimingInvalid: studio.settings.soundWhenTimingInvalid,
             initialHint: segmentEditorHint,
             showIssues: { draft, hint, targets in
@@ -2855,7 +2874,7 @@ struct ProjectEditor: View {
         }
     }
 
-    private func saveEditedRows(_ updatedRows: [TranscriptRow]) {
+    private func saveEditedRows(_ updatedRows: [TranscriptRow], then didSave: ((StudioProject) -> Void)? = nil) {
         guard canCreateSegment, updatedRows.count <= 1 || segmentEditMode else { return }
         let transcriptUpdates = Dictionary(uniqueKeysWithValues: updatedRows.filter { !$0.isDescription }.map { ($0.segment.id, $0.segment) })
         let descriptionUpdates = Dictionary(uniqueKeysWithValues: updatedRows.filter(\.isDescription).map { ($0.segment.id, $0.segment) })
@@ -2869,7 +2888,13 @@ struct ProjectEditor: View {
         }
         transcript.sort { ($0.start, $0.end, $0.id) < ($1.start, $1.end, $1.id) }
         descriptions.sort { ($0.start, $0.end, $0.id) < ($1.start, $1.end, $1.id) }
-        studio.saveSegments(transcript, cues: descriptions)
+        studio.saveSegments(transcript, cues: descriptions, didSave: didSave)
+    }
+
+    private func synthesizeSegmentNarration(_ cueID: String, in target: StudioProject) {
+        guard studio.selected?.id == target.id, !studio.busy, studio.narrationReady,
+              target.cues.contains(where: { $0.id == cueID }) else { return }
+        studio.execute("synthesize-tts", extra: ["--segment", cueID], project: target)
     }
 
     private func preparePlayback() {
@@ -3675,13 +3700,6 @@ struct ProjectEditor: View {
             }
             .disabled(!canRunSegmentRowAction("segment-one-import-audio", row: row))
         }
-        if row.isDescription { Divider() }
-        if shortcutActions.rowCommandVisible("segment-one-delete-audio", kind: row.isDescription ? "descriptions" : "transcript") {
-            Button(shortcutActions.segmentCommandTitle("segment-one-delete-audio", kind: row.isDescription ? "descriptions" : "transcript", hasAudio: row.segment.audio != nil, isPreviewing: row.isDescription && activePreviewCueID == row.segment.id, isPaused: previewPaused), systemImage: "speaker.slash") {
-                runSegmentRowAction("segment-one-delete-audio", row: row)
-            }
-            .disabled(!canRunSegmentRowAction("segment-one-delete-audio", row: row))
-        }
         if !row.isDescription { Divider() }
         if shortcutActions.rowCommandVisible("segment-one-reanalyze", kind: row.isDescription ? "descriptions" : "transcript") {
             Button(shortcutActions.segmentCommandTitle("segment-one-reanalyze", kind: row.isDescription ? "descriptions" : "transcript", hasAudio: row.segment.audio != nil, isPreviewing: row.isDescription && activePreviewCueID == row.segment.id, isPaused: previewPaused), systemImage: "sparkles") {
@@ -3689,13 +3707,23 @@ struct ProjectEditor: View {
             }
             .disabled(!canRunSegmentRowAction("segment-one-reanalyze", row: row))
         }
-        if !row.isDescription { Divider() }
-        if shortcutActions.rowCommandVisible("segment-one-delete", kind: row.isDescription ? "descriptions" : "transcript") {
-            Button(shortcutActions.segmentCommandTitle("segment-one-delete", kind: row.isDescription ? "descriptions" : "transcript", hasAudio: row.segment.audio != nil, isPreviewing: row.isDescription && activePreviewCueID == row.segment.id, isPaused: previewPaused), systemImage: "trash") {
-                runSegmentRowAction("segment-one-delete", row: row)
+        Divider()
+        if row.isDescription {
+            Menu("Delete", systemImage: "trash") {
+                segmentDeleteAction("segment-one-delete", icon: "trash", row: row)
+                segmentDeleteAction("segment-one-delete-audio", icon: "speaker.slash", row: row)
             }
             .disabled(!canRunSegmentRowAction("segment-one-delete", row: row))
+        } else {
+            segmentDeleteAction("segment-one-delete", icon: "trash", row: row)
         }
+    }
+
+    private func segmentDeleteAction(_ action: String, icon: String, row: TranscriptRow) -> some View {
+        Button(shortcutActions.segmentCommandTitle(action, kind: row.isDescription ? "descriptions" : "transcript"), systemImage: icon) {
+            runSegmentRowAction(action, row: row)
+        }
+        .disabled(!canRunSegmentRowAction(action, row: row))
     }
 
     private func runSegmentRowAction(_ action: String, row: TranscriptRow) {
@@ -3712,7 +3740,7 @@ struct ProjectEditor: View {
             if activePreviewCueID == cue.id { toggleNarrationPreviewPause() }
             else { playNarrationPreview(for: cue) }
         case "segment-one-preview-stop": stopNarrationPreview()
-        case "segment-one-synthesize": studio.execute("synthesize-tts", extra: ["--segment", cue.id])
+        case "segment-one-synthesize": synthesizeSegmentNarration(cue.id, in: project)
         case "segment-one-rewrite": studio.execute("rewrite-cue", extra: ["--segment", cue.id])
         case "segment-one-import-audio": chooseNarrationAudio(for: cue)
         case "segment-one-delete-audio":
@@ -4320,6 +4348,10 @@ struct ProjectEditor: View {
         .sheet(item: $segmentToEdit, onDismiss: {
             readingFrameForSegment = false
             segmentScreenText = nil
+            if let synthesize = pendingSegmentSynthesis {
+                pendingSegmentSynthesis = nil
+                synthesize()
+            }
             if let request = validationRequest {
                 validationRequest = nil
                 request()
@@ -4474,7 +4506,7 @@ struct ProjectEditor: View {
         panel.allowedContentTypes = ["wav", "mp3", "m4a", "aac", "flac"].compactMap { UTType(filenameExtension: $0) }
         panel.allowsMultipleSelection = false
         panel.canChooseDirectories = false
-        panel.prompt = "Import Narration"
+        panel.prompt = "Import Segment Audio"
         panel.message = "Choose narration audio for AD segment at \(NarrationTimeFormat.spokenTime(cue.start)). It must fit inside the segment."
         guard panel.runModal() == .OK, let url = panel.url else { return }
         if cue.audio != nil {
@@ -4983,6 +5015,11 @@ private struct SegmentEditor: View {
     let soundWhenTimingInvalid: Bool
     @State private var validationSound = TimingValidationSound()
     @State private var dialogSize = CGSize(width: 780, height: 580)
+    let originalCue: Segment?
+    let audioStatus: SynchronizedAudioStatus
+    let narrationReady: Bool
+    let narrationService: OnlineService?
+    let synthesize: (TranscriptRow) -> Void
     let duration: Double
     let transcript: [Segment]
     let descriptions: [Segment]
@@ -5000,9 +5037,16 @@ private struct SegmentEditor: View {
     let reanalyze: (Segment, String) -> Void
     let save: (TranscriptRow) -> Void
 
-    init(row: TranscriptRow, soundWhenTimingInvalid: Bool, initialHint: String = "", showIssues: @escaping (TranscriptRow, String, [TranscriptRow]) -> Void, duration: Double, transcript: [Segment], descriptions: [Segment], capturedScreenText: Binding<String?>, isReadingFrame: Bool, readFrame: ((Double) -> Void)?, canReanalyze: Bool, hasApiKey: Bool, frameService: OnlineService? = nil, analysisService: OnlineService? = nil, apiKeyVerified: Bool? = nil, reanalyze: @escaping (Segment, String) -> Void, save: @escaping (TranscriptRow) -> Void) {
+    init(row: TranscriptRow, originalCue: Segment?, audioStatus: SynchronizedAudioStatus,
+         narrationReady: Bool, narrationService: OnlineService?, synthesize: @escaping (TranscriptRow) -> Void,
+         soundWhenTimingInvalid: Bool, initialHint: String = "", showIssues: @escaping (TranscriptRow, String, [TranscriptRow]) -> Void, duration: Double, transcript: [Segment], descriptions: [Segment], capturedScreenText: Binding<String?>, isReadingFrame: Bool, readFrame: ((Double) -> Void)?, canReanalyze: Bool, hasApiKey: Bool, frameService: OnlineService? = nil, analysisService: OnlineService? = nil, apiKeyVerified: Bool? = nil, reanalyze: @escaping (Segment, String) -> Void, save: @escaping (TranscriptRow) -> Void) {
         _row = State(initialValue: row)
         _reanalysisHint = State(initialValue: initialHint)
+        self.originalCue = originalCue
+        self.audioStatus = audioStatus
+        self.narrationReady = narrationReady
+        self.narrationService = narrationService
+        self.synthesize = synthesize
         self.showIssues = showIssues
         self.soundWhenTimingInvalid = soundWhenTimingInvalid
         self.duration = duration
@@ -5032,6 +5076,28 @@ private struct SegmentEditor: View {
     }
     private var saveDisabled: Bool {
         row.segment.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !timingErrors.isEmpty
+    }
+
+    private var synthesisTitle: String {
+        audioStatus == .notGenerated ? "Synthesize Audio" : "Resynthesize Audio"
+    }
+
+    private var synthesisDisabled: Bool {
+        guard let originalCue, narrationReady, !isReadingFrame, !saveDisabled else { return true }
+        return audioStatus == .generated
+            && originalCue.text.trimmingCharacters(in: .whitespacesAndNewlines) == row.segment.text.trimmingCharacters(in: .whitespacesAndNewlines)
+            && abs(originalCue.start - row.segment.start) <= 0.001
+            && abs(originalCue.end - row.segment.end) <= 0.001
+    }
+
+    private func synthesisButton() -> some View {
+        Button(synthesisTitle, systemImage: "waveform") {
+            guard !synthesisDisabled else { return }
+            synthesize(row)
+            dismiss()
+        }
+        .disabled(synthesisDisabled)
+        .requiresInternet(narrationService)
     }
 
     private var editorTitle: String {
@@ -5154,6 +5220,12 @@ private struct SegmentEditor: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             Divider()
             HStack {
+                if originalCue != nil {
+                    synthesisButton()
+                        .accessibilityIdentifier("segment-editor-synthesize-audio")
+                        .accessibilityHint("Saves your edits and generates narration for this segment.")
+                        .contextMenu { synthesisButton() }
+                }
                 Spacer()
                 Button("Cancel", role: .cancel) { dismiss() }.keyboardShortcut(.cancelAction)
                 if !timingErrors.isEmpty {
