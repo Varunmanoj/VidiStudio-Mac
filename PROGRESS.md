@@ -1,3 +1,10 @@
+## 2026-12-18 — Desktop playback verification, 1.0.553 (553)
+
+- Matched the Windows pause fix. Mac already silences active narration when playback pauses. The Mac application and engine sources have not changed since the live 1.0.551 exercise. The paired Help guide documents pause, resume and seek behavior. The website change remains local to the integration branch.
+- The packaged Mac build installed and launched with the existing Apple Development team LLVWNNUV26. Safari, Share and Finder versions, signing continuity and PlugInKit registrations passed for 1.0.553 (553). Spotlight and LaunchServices each reported one app at /Applications/VidiStudio.app. The embedded browser version remains 1.0.349.
+- The installed engine suite ran 724 tests with no failures and five skips. Four require interactive menus, and one checks the Windows key policy. The Mac screen was locked during final verification. Interactive launch and gallery checks passed on 1.0.552 and the editor and overlay checks passed on 1.0.551. The earlier results are separate from this build and launch check.
+- No live Gemini generation, notarization, production merge or deployment was performed.
+
 ## 2026-12-18 — Desktop integration 1.0.552 (552)
 
 - Kept the Mac build in sync with the Windows compact editor and Settings fixes. Mac UI and engine sources are unchanged since the live 1.0.551 test below. The shared desktop checks cover the new Windows layout, retained picker and production metadata lookup.
