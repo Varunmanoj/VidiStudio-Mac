@@ -102,6 +102,25 @@ struct UserFacingIssue: Equatable {
 
     static func forEngine(command: String, technicalDetails: String?, connection: AIConnection? = nil,
                           failureKind: String? = nil) -> UserFacingIssue {
+        if let failureKind, failureKind.hasPrefix("openai-") {
+            // Never infer a Google connection problem from another provider's diagnostic.
+            let message: String = switch failureKind {
+            case "openai-missing", "openai-invalid", "openai-unchecked", "openai-format": "Check the OpenAI API key in Settings → AI."
+            case "openai-restricted": "Check your OpenAI project permissions and model access."
+            case "openai-quota": "Check your OpenAI project billing and usage limits."
+            case "openai-rateLimit": "OpenAI reached a rate limit. Try again later."
+            case "openai-unavailable": "Reload OpenAI models in Settings → AI and choose an available model."
+            case "openai-settings": "Check OpenAI reasoning and output detail in Settings → AI."
+            case "openai-voice": "Choose an OpenAI voice in Settings → Narration."
+            case "openai-connectivity": "Check your internet connection and try again."
+            case "openai-service": "OpenAI is temporarily unavailable. Try again later."
+            case "openai-size", "openai-media": "Try a shorter clip or a smaller request."
+            case "openai-incomplete": "OpenAI returned an incomplete result. Try again."
+            case "openai-refusal": "OpenAI declined this request. Review the content before trying again."
+            default: "Check your OpenAI model and content, then try again."
+            }
+            return UserFacingIssue(title: "OpenAI Request Failed", message: message)
+        }
         if command == "update-youtube-metadata", technicalDetails == YouTubeVideo.privateVideoMessage {
             return .privateYouTubeRefresh
         }

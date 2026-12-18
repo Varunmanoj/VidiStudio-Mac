@@ -15,6 +15,13 @@ with tempfile.TemporaryDirectory(prefix='vidi-errors-') as folder:
     (root/'main.swift').write_text('''
 import Foundation
 let diagnostic = "400 Invalid enum value standard, key=private-test-key"
+for (kind, guidance) in [("invalid", "API key"), ("quota", "billing"), ("rateLimit", "rate limit"),
+                         ("unavailable", "model"), ("voice", "Narration"), ("refusal", "declined")] {
+    let failure = UserFacingIssue.forEngine(command: "generate-summary", technicalDetails: "403 API key private-test-key",
+                                             connection: .googleSignIn, failureKind: "openai-" + kind)
+    precondition(failure.title == "OpenAI Request Failed" && failure.message.contains(guidance))
+    precondition(!failure.message.contains("private-test-key"))
+}
 let issue = UserFacingIssue.forEngine(command: "generate-summary", technicalDetails: diagnostic)
 let normal = issue.message(developerMode: false, technicalDetails: diagnostic, apiKey: "private-test-key")
 precondition(normal.contains("Your transcript is safe"))
@@ -85,6 +92,14 @@ using System;
 using Vidi_Studio_Windows.Services;
 using Vidi_Studio_Windows.Models;
 var diagnostic = "400 Invalid enum value standard, key=private-test-key";
+foreach (var (kind, guidance) in new[] { ("invalid", "API key"), ("quota", "billing"), ("rateLimit", "rate limit"),
+                                          ("unavailable", "model"), ("voice", "Narration"), ("refusal", "declined") }) {
+    var failure = new ProcessingException("403 API key private-test-key", command: "generate-summary",
+                                          connection: AiConnection.GoogleSignIn, failureKind: "openai-" + kind);
+    if (!failure.IsOpenAIFailure || failure.IssueTitle != "OpenAI Request Failed" ||
+        !failure.Message.Contains(guidance) || failure.Message.Contains("private-test-key"))
+        throw new Exception("Expected OpenAI error guidance for " + kind);
+}
 var error = new ProcessingException(diagnostic, command: "generate-summary");
 var normal = error.DisplayMessage(false, "private-test-key");
 if (!normal.Contains("Your transcript is safe") || normal.Contains("standard") || normal.Contains("400") || normal.Contains("Technical details")) throw new Exception("Non-developer details leaked");

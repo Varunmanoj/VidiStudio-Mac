@@ -207,7 +207,12 @@ def validate(source):
         ("Windows/MainWindow.xaml.cs", ('new MenuFlyoutItem { Text = label, Icon = DesktopCommandIcon(synthesisCommand, existing) }',
                                         'synthesizeMenuItem.Click += (_, _) => RequestSynthesis();',
                                         'synthesisRequested && saved',
-                                        'await RunSegmentRowCommandAsync(synthesisCommand, savedCue)')),
+                                        'current.Id == p.Id && current.Folder == p.Folder',
+                                        'current.Cues.FirstOrDefault(item => item.Id == draft.Id)',
+                                        'savedCue.Text == draft.Text',
+                                        'await SynthesizeSegmentNarrationAsync(savedCue)')),
+        ("Windows/MainWindow.Commands.cs", ('case "segment-one-synthesize": await SynthesizeSegmentNarrationAsync(segment)',
+                                            'await SynthesizeNarrationWithConfirmationAsync(new[] { "--segment", segment.Id })')),
     ):
         for marker in markers:
             require(path, marker, "The segment editor synthesis button and menu must share guarded narration after saving")
