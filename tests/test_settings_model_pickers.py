@@ -11,11 +11,33 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 class SettingsModelPickerTests(unittest.TestCase):
+    def test_numbered_model_captions_and_explicit_latest_selection(self):
+        with tempfile.TemporaryDirectory() as directory:
+            folder = Path(directory)
+            harness = folder / 'main.swift'
+            harness.write_text('''
+import Foundation
+precondition(AIModelDisplay.name("models/gemini-3.8-flash") == "Gemini 3.8 Flash")
+precondition(AIModelDisplay.name("gemini-3.5-flash-lite") == "Gemini 3.5 Flash-Lite")
+precondition(AIModelDisplay.name("gemini-flash-latest") == "Gemini Flash — Latest")
+precondition(GeminiModelVersion.latest([]) == nil)
+let ids = ["gemini-3.8-flash", "gemini-4-neon", "gemini-4-carbon"]
+precondition(GeminiModelVersion.latest(ids) == "gemini-4-carbon")
+precondition(GeminiModelVersion.latest(Array(ids.reversed())) == "gemini-4-carbon")
+precondition(GeminiModelVersion.latest(["gemini-3.10-flash", "gemini-3.8-flash"]) == "gemini-3.10-flash")
+''')
+            source = (ROOT / 'VidiStudio/AIModelDisplay.swift').read_text()
+            production = folder / 'Display.swift'
+            production.write_text(source.split('/// Count the current contribution')[0])
+            subprocess.run(['xcrun', 'swiftc', str(production), str(harness), '-o', str(folder / 'check')], check=True)
+            subprocess.run([str(folder / 'check')], check=True)
+
     def test_project_catalog_and_developer_key_binding(self):
         model = (ROOT / 'VidiStudio/StudioModel.swift').read_text()
         view = (ROOT / 'VidiStudio/GeminiAPISettingsView.swift').read_text()
         fixture = (ROOT / 'tests/settings_model_pickers_harness.swift').read_text()
         replacements = {
+            '// PRODUCTION_POLICY': declaration(view, 'struct VertexModelPolicy:'),
             '// SELECT_PROJECT': declaration(model, '    mutating func selectVertexProject('),
             '// CAN_CHOOSE': declaration(model, '    var canChooseDeveloperModels:'),
             '// TASK_MODELS': declaration(model, '    func geminiModels(for stage:'),
@@ -28,6 +50,9 @@ class SettingsModelPickerTests(unittest.TestCase):
             folder = Path(directory)
             swift = folder / 'Fixture.swift'
             swift.write_text(fixture)
+            bundled = folder/'Engine/_internal/ai-defaults.json'
+            bundled.parent.mkdir(parents=True)
+            bundled.write_bytes((ROOT/'engine/ai-defaults.json').read_bytes())
             program = folder / 'model-pickers'
             subprocess.run(['xcrun', 'swiftc', '-parse-as-library', '-module-cache-path',
                             str(folder / 'modules'), str(swift),

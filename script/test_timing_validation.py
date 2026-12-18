@@ -34,7 +34,7 @@ print("PASS: actual Swift validation functions: mixed conflicts, per-kind segmen
 '''
 with tempfile.TemporaryDirectory(prefix='vidi-274-validation-') as d:
  path=Path(d);(path/'main.swift').write_text(source)
- subprocess.run(['swiftc',str(path/'main.swift'),'-o',str(path/'check')],check=True)
+ subprocess.run(['swiftc',str(path/'main.swift'),str(r/'VidiStudio Mac/VidiStudio/NarrationTimeFormat.swift'),'-o',str(path/'check')],check=True)
  subprocess.run([str(path/'check')],check=True)
 assets=[r/'VidiStudio Mac/VidiStudio/Sounds/Buzzer1.wav',r/'Vidi-Studio-Windows/Vidi Studio Windows/Assets/Sounds/Buzzer1.wav']
 assert len({hashlib.sha256(p.read_bytes()).hexdigest() for p in assets})==1

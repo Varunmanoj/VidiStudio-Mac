@@ -207,6 +207,10 @@ extension StudioProject {
     }
 
     var sourceTitle: String {
-        cloudVideo != nil ? "Cloud Storage Video" : isYouTubeURLProject ? "YouTube Video" : "Video File"
+        if isYouTubeURLProject { return "YouTube video" }
+        if cloudVideo != nil { return "Cloud Storage video" }
+        return "Local video"
     }
+
+    var accessibleProjectName: String { "\(name), \(sourceTitle)" }
 }

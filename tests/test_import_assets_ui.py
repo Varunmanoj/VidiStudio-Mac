@@ -16,6 +16,18 @@ class ImportAssetsUI(unittest.TestCase):
         self.assertIn('case "import-assets": showingImportAssets = true', UI)
         self.assertIn('ImportExistingAssetsView(studio: studio, project: project)', UI)
 
+    def test_youtube_manual_imports_are_independent_of_ai_readiness(self):
+        routing = (ROOT / 'VidiStudio' / 'ProviderRouting.swift').read_text(encoding='utf-8')
+        self.assertIn('project?.isYouTubeURLProject == true && !tasks.isEmpty { return verifiedGeminiKey && geminiReady }', routing)
+        self.assertIn('shortcutActions.aiCommands = Set(OnlineRequirements.geminiCommands.filter { studio.readyForAI($0, project: project) })', UI)
+        self.assertIn('case "analyze", "transcribe", "generate-summary": return aiReady(action)', MENU)
+        self.assertIn('case "generate-ad-cues": return aiReady(action)', MENU)
+        self.assertIn('guard aiReady(activeSection == "transcript" ? "reanalyze-transcript-segment" : "reanalyze-segment")', MENU)
+        self.assertIn('.disabled(!studio.readyForAI("align-imported-text", project: project) || studio.busy)', IMPORT)
+        for command in ('import-assets', 'import-transcript', 'import-summary', 'import-descriptions', 'import-ad-audio'):
+            self.assertRegex(MENU, rf'(?m)^ +case [^:]*"{command}"[^:]*: return true$')
+            self.assertIn(f'.disabled(editor?.canRun("{command}") != true)', MENU)
+
     def test_import_flow_and_combine_use_engine_commands(self):
         for command in ('import-transcript', 'import-ad-transcript', 'import-summary', 'import-ad-audio', 'combine-imported-audio'):
             self.assertIn(command, MODEL)
@@ -28,7 +40,17 @@ class ImportAssetsUI(unittest.TestCase):
         self.assertIn('Button(action.title, systemImage: action.icon)', UI)
         self.assertIn('.labelStyle(.iconOnly)', UI)
         self.assertIn('Label("Add", systemImage: "plus")', UI)
-        self.assertIn('Label("Transcript Overlay: \(captionOverlayTitle)"', UI)
+        self.assertIn(r'Label("Transcript Overlay: \(captionOverlayTitle)"', UI)
+        self.assertIn('Picker("Transcript overlay", selection: $studio.settings.captionDisplayMode)', UI)
+        self.assertIn('.id(studio.settings.captionDisplayMode)', UI)
+        overlay = UI.split('if captionControlsAvailable {\n                        Menu {', 1)[1]
+        overlay = overlay.split('Activate to cycle the overlay mode', 1)[0]
+        self.assertIn('.tint(.primary)', overlay)
+        self.assertIn('.foregroundStyle(.primary)', overlay)
+        self.assertNotIn('captionOverlayColor', UI)
+        preview = UI.split('private var previewPane: some View {', 1)[1].split('private var editorPane: some View {', 1)[0]
+        self.assertIn('if studio.settings.captionDisplayMode != "off" {\n                        TranscriptCaptionOverlay(', preview)
+        self.assertIn('transaction.disablesAnimations = true', preview)
         self.assertIn('Button("Edit Selected…", systemImage: "square.and.pencil")', UI)
 
     def test_multi_select_has_bulk_origin_and_timing_actions(self):
@@ -93,7 +115,7 @@ class ImportAssetsUI(unittest.TestCase):
         self.assertIn('Full AD mix', combined)
         self.assertIn('TXTImportTimingView', IMPORT)
         self.assertIn('Distribute Evenly', IMPORT)
-        self.assertIn('Auto-time with Gemini', IMPORT)
+        self.assertIn('Auto-time with ', IMPORT)
         self.assertIn('replaceExisting:', IMPORT)
         self.assertIn('ImportReportSheet', IMPORT)
         self.assertIn('Review Descriptions', IMPORT)
@@ -112,7 +134,7 @@ class ImportAssetsUI(unittest.TestCase):
         self.assertIn('summaryEditing', MENU)
 
     def test_per_segment_narration_import_and_ad_overview_sources(self):
-        self.assertIn('Import Narration Audio…', MENU)
+        self.assertIn('Import Segment Audio…', MENU)
         self.assertIn('chooseNarrationAudio', UI)
         self.assertIn('Narration sources', (ROOT / 'VidiStudio' / 'ADOverviewView.swift').read_text(encoding='utf-8'))
         self.assertIn('importedNarrationText', MODEL)
@@ -136,13 +158,14 @@ class ImportAssetsUI(unittest.TestCase):
     def test_ai_quota_pause_and_key_free_project_creation(self):
         self.assertIn('struct AIServiceIssue', MODEL)
         self.assertIn('aiServiceIssue = aiIssue', MODEL)
-        self.assertIn('return !readyAIConnections.isEmpty && ConnectivityService.shared.available(.gemini)', MODEL)
-        self.assertIn('case .googleSignIn: settings.vertexConnected', MODEL)
-        self.assertNotIn('case .express: KeychainStore.vertex.containsValue()', MODEL)
-        self.assertIn('guard authorizeAIConnection(for: command, project: target)', MODEL)
+        routing = (ROOT / 'VidiStudio' / 'ProviderRouting.swift').read_text()
+        self.assertIn('var geminiReady: Bool { !readyAIConnections.isEmpty && ConnectivityService.shared.available(.gemini) }', MODEL)
+        self.assertIn('guard openAIReady, ConnectivityService.shared.available(.openai)', routing)
+        self.assertIn('else if !geminiReady { return false }', routing)
+        self.assertIn('guard authorizeAIConnection(for: command, project: target, extra: extra)', MODEL)
         self.assertIn('alert.addButton(withTitle: "Switch and Continue")', MODEL)
-        self.assertIn('fitsCloud && canUploadCloudVideo', MODEL)
-        self.assertIn('if offerUpload { alert.addButton(withTitle: "Upload to Cloud Storage") }', MODEL)
+        self.assertNotIn('alert.addButton(withTitle: "Upload to Cloud Storage")', MODEL)
+        self.assertIn('guard canBeginNewProject else { return }', MODEL)
         self.assertIn('AIServiceIssueBanner', (ROOT / 'VidiStudio' / 'AIServiceIssueBanner.swift').read_text(encoding='utf-8'))
         self.assertIn('isCreatingProject = true', MODEL)
         self.assertNotIn('requestGeminiSettings', MODEL)

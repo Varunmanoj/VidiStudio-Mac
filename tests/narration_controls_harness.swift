@@ -15,6 +15,7 @@ struct NarrationControlsHarness {
         let actions = EditorShortcutActions()
         actions.activeSection = "descriptions"
         actions.available = true
+        actions.narrationReady = true
         actions.handler = { _ in }
         actions.descriptionCount = project.cues.count
         func sync() {
@@ -43,30 +44,26 @@ struct NarrationControlsHarness {
         project.cues[0].text = "Changed after narration"
         sync()
         precondition(actions.canRun("synthesize-changed"))
-        actions.ttsUsesGemini = true
-        precondition(!actions.canRun("synthesize-tts") && !actions.canRun("synthesize-changed"))
-        actions.hasApiKey = true
-        precondition(actions.canRun("synthesize-tts") && actions.canRun("synthesize-changed"))
-        actions.apiKeyVerified = false
-        precondition(!actions.canRun("synthesize-tts") && !actions.canRun("synthesize-changed"))
-        actions.ttsUsesGemini = false
+        for ready in [false, true, false, true] {
+            actions.narrationReady = ready
+            precondition(actions.canRun("synthesize-tts") == ready)
+            precondition(actions.canRun("synthesize-changed") == ready)
+            precondition(actions.canRunRowCommand("segment-one-synthesize", kind: "descriptions", hasAudio: true, audioReady: true) == ready)
+            precondition(actions.canRunRowCommand("segment-one-preview", kind: "descriptions", hasAudio: true, audioReady: true))
+        }
         actions.available = false
         precondition(!actions.canRun("synthesize-tts") && !actions.canRun("synthesize-changed"))
-        var playback = NarrationPlaybackSettings()
-        playback.ttsMode = "gemini"
-        precondition(playback.ttsMode == "gemini")
-        playback.narrationPlayback = "device"
-        precondition(playback.narrationPlayback == "device" && playback.ttsMode == "gemini", "Preview playback must keep the selected generation engine")
-        playback.ttsMode = "system"
-        precondition(playback.ttsMode == "system")
-        playback.narrationPlayback = "generated"
-        playback.ttsMode = "gemini"
-        precondition(playback.ttsMode == "gemini", "Saved-audio playback must keep Gemini selected")
-        let saved = Data("{\"ttsMode\":\"gemini\",\"narrationPlayback\":\"device\"}".utf8)
-        let restored = try JSONDecoder().decode(NarrationPlaybackSettings.self, from: saved)
-        precondition(restored.ttsMode == "gemini" && restored.narrationPlayback == "device", "Preview plus Gemini settings must persist for generation")
-        let roundTrip = try JSONDecoder().decode(NarrationPlaybackSettings.self, from: JSONEncoder().encode(restored))
-        precondition(roundTrip.ttsMode == "gemini" && roundTrip.narrationPlayback == "device")
+        for mode in ["gemini", "openai", "sarvam", "elevenlabs"] {
+            var playback = StudioSettings()
+            playback.ttsMode = mode
+            playback.narrationPlayback = "device"
+            precondition(playback.narrationPlayback == "generated" && playback.ttsMode == mode)
+            let roundTrip = try JSONDecoder().decode(StudioSettings.self, from: JSONEncoder().encode(playback))
+            precondition(roundTrip.ttsMode == mode && roundTrip.narrationPlayback == "generated")
+            playback.ttsMode = "system"
+            playback.narrationPlayback = "device"
+            precondition(playback.narrationPlayback == "device")
+        }
 
         // Project playback choices live in the portable project.json, not user defaults.
         let manifestURL = root.appendingPathComponent("project.json")

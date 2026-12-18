@@ -20,6 +20,17 @@ struct SarvamVoicePreferences: Codable, Equatable {
         value.voice = model == "bulbul:v2" ? "anushka" : model == "bulbul:v3" ? "shubh" : model == "bulbul:v4-flash" ? "shubh_enhi_ads" : ""
         return value
     }
+
+    mutating func restoreTuning(for model: String) {
+        let defaults = Self.defaults(model)
+        pace = defaults.pace
+        temperature = defaults.temperature
+        pitch = defaults.pitch
+        loudness = defaults.loudness
+        preprocessing = defaults.preprocessing
+        sampleRate = defaults.sampleRate
+        codec = defaults.codec
+    }
 }
 
 struct SarvamSpeechSettings: Codable, Equatable {
@@ -74,16 +85,9 @@ struct SarvamCatalog: Decodable {
 
 extension StudioSettings {
     var isGeminiNarration: Bool { currentNarrationEngine == "gemini" }
-    var usesCloudNarration: Bool { ["gemini", "sarvam", "elevenlabs"].contains(ttsMode) }
+    var usesCloudNarration: Bool { ["gemini", "openai", "sarvam", "elevenlabs"].contains(ttsMode) }
     var elevenlabsApiKey: String { KeychainStore.elevenlabs.read() ?? "" }
-    var narrationService: OnlineService? {
-        switch currentNarrationEngine {
-        case "elevenlabs": .elevenlabs
-        case "sarvam": .sarvam
-        case "gemini": .gemini
-        default: nil
-        }
-    }
+    var narrationService: OnlineService? { OnlineRequirements.narrationService(currentNarrationEngine) }
     var sarvamApiKey: String { get { KeychainStore.sarvam.read() ?? "" } set { _ = KeychainStore.sarvam.write(newValue) } }
     var hasSarvamApiKey: Bool { !sarvamApiKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
     var initialSummarySpeech: LocalSummarySpeech {

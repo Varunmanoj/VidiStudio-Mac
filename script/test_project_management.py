@@ -17,13 +17,19 @@ def function(name):
         end += 1
     return model[start:end]
 request = model[model.index('struct ProjectManagementRequest:'):model.index('@MainActor @Observable\nfinal class StudioModel')]
-focused = bridge[bridge.index('@MainActor\nstruct ProjectBrowserActions'):bridge.index('private struct ProjectBrowserKey')]
+focused = bridge[bridge.index('@MainActor\nstruct ProjectBrowserActions'):bridge.index('@MainActor\nstruct AllProjectsActions')]
 stubs = r'''import Foundation
 import SwiftUI
-struct StudioProject { var id: String; var name: String; var folder: URL?; var integrityPlaceholder: Bool? = false }
+struct StudioProject { var id: String; var name: String; var folder: URL?; var integrityPlaceholder: Bool? = false; var youtubeURL: String? }
 struct Report { var manifestUnreadable = false; var folderMissing = false }
 @MainActor final class StudioModel {
-    struct Settings { var developerMode = false }
+    struct Settings {
+        var developerMode = false
+        var connected = true
+        var developerModeEnabled: Bool { developerMode && connected }
+    }
+    static func youtubeVideoID(_ url: String) -> String? { nil }
+    func canDeleteProjectVideo(_ project: StudioProject?) -> Bool { project != nil }
     var settings = Settings()
     var busy = false
     var selected: StudioProject?

@@ -77,6 +77,22 @@ enum NativeMenuIcons {
         "Reset Voice Filters": "arrow.uturn.backward",
         "Search voices": "magnifyingglass",
         "Clear voice search": "xmark.circle",
+        "Clear Shortcut Search": "xmark.circle",
+        "Collapse All": "chevron.up.2",
+        "Dismiss File Warning": "xmark",
+        "Expand All": "chevron.down.2",
+        "Filter Projects by AI Provider": "sparkles",
+        "AI Processing": "cpu",
+        "AI Provider Settings…": "slider.horizontal.3",
+        "Narration Settings…": "speaker.wave.2",
+        "Show Processing History": "clock.arrow.circlepath",
+        "Filter Projects…": "line.3.horizontal.decrease.circle",
+        "Open File": "arrow.up.forward.app",
+        "Open Folder": "folder",
+        "Original Video": "film",
+        "Regenerate Smaller AI Copy": "arrow.clockwise",
+        "Search Shortcuts": "magnifyingglass",
+        "Smaller AI Copy": "film",
         "Restore Default": "arrow.uturn.backward",
         "Edit Sarvam API Key": "key",
         "Delete Sarvam API Key…": "trash",
@@ -235,8 +251,8 @@ enum NativeMenuIcons {
         case "Stop Narration": return "stop.fill"
         case "Play from Transcript", "Play from Audio description", "Play from Audio Description": return "play.fill"
         case "Skip to Transcript", "Skip to Audio description", "Skip to Audio Description": return "forward.end.fill"
-        case "Synthesize This Segment", "Regenerate Segment Narration": return "waveform"
-        case "Import Narration Audio…": return "square.and.arrow.down"
+        case "Synthesize This Segment", "Regenerate Segment Narration", "Synthesize Audio", "Resynthesize Audio": return "waveform"
+        case "Import Segment Audio…": return "square.and.arrow.down"
         case "Delete Segment Audio…": return "speaker.slash"
         default: return nil
         }

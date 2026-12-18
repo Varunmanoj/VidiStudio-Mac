@@ -666,6 +666,8 @@ enum PiperSpeechError: LocalizedError {
 
 struct PiperVoiceSettingsView: View {
     @Binding var settings: StudioSettings
+    var restoreDefaults: (() -> Void)? = nil
+    var restoreID = "restore-speech-defaults"
     @State private var manager = PiperVoiceManager.shared
     @State private var showingCatalog = false
     @State private var showingDelete = false
@@ -717,9 +719,16 @@ struct PiperVoiceSettingsView: View {
                                 .disabled(!sample.active)
                                 .accessibilityIdentifier("piper-settings-stop-sample")
                         }
+                    NarrationDefaultsButton(id: restoreID) {
+                        sample.stop()
+                        if let restoreDefaults { restoreDefaults() }
+                        else { settings.restoreSystemSpeechDefaults() }
+                    }
                     if sample.loading {
                         ProgressView().controlSize(.small).accessibilityLabel("Preparing Piper sample")
                     }
+            }
+            HStack(spacing: 12) {
                 Button("Download or Remove Voices…", systemImage: "arrow.down.circle") {
                     showingCatalog = true
                 }

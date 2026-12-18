@@ -76,6 +76,7 @@ final class EditorShortcutActions {
     var segmentCount = 0
     var selectedSegmentCount = 0
     var selectedSegmentKind: String?
+    var selectedProcessingSegmentID: String?
     var selectedSegmentHasAudio = false
     var selectedSegmentAudioReady = false
     var videoIsPlaying = false
@@ -105,9 +106,9 @@ final class EditorShortcutActions {
         switch action {
         case "segment-one-play", "segment-one-skip":
             return !playerUnavailable && (!drivesYouTubePlayer || ConnectivityService.shared.available(.youtube))
-        case "segment-one-reanalyze": return hasValidApiKey && !privateYouTubeProject
-        case "segment-one-rewrite": return hasValidApiKey
-        case "segment-one-synthesize": return (!ttsUsesGemini || geminiNarrationReady) && (!ttsUsesSarvam || sarvamReady)
+        case "segment-one-reanalyze": return aiReady(kind == "transcript" ? "reanalyze-transcript-segment" : "reanalyze-segment") && !privateYouTubeProject
+        case "segment-one-rewrite": return aiReady("rewrite-cue")
+        case "segment-one-synthesize": return narrationReady
         case "segment-one-preview": return audioReady || isPreviewing
         case "segment-one-preview-stop": return isPreviewing
         case "segment-one-delete-audio": return hasAudio
@@ -127,7 +128,7 @@ final class EditorShortcutActions {
         case "segment-one-preview-stop": return "Stop Narration"
         case "segment-one-synthesize": return (hasAudio ?? selectedSegmentHasAudio) ? "Regenerate Segment Narration" : "Synthesize This Segment"
         case "segment-one-rewrite": return "Rewrite to Fit"
-        case "segment-one-import-audio": return "Import Narration Audio…"
+        case "segment-one-import-audio": return "Import Segment Audio…"
         case "segment-one-delete-audio": return "Delete Segment Audio…"
         case "segment-one-reanalyze": return "Re-Analyze This Segment…"
         case "segment-one-delete": return "Delete Segment…"
@@ -149,14 +150,14 @@ final class EditorShortcutActions {
     var hasApiKey = false
     var apiKeyVerified: Bool? = nil
     var aiProcessingBlocked = false
+    var aiCommands: Set<String>?
+    func aiReady(_ action: String) -> Bool { aiCommands?.contains(action) ?? hasValidApiKey }
     var hasValidApiKey: Bool { (hasApiKey && apiKeyVerified != false && !aiProcessingBlocked) && ConnectivityService.shared.available(.gemini) }
     var vertexEnabled = false
     var youtubeProject = false
+    var showsGeminiVideoTools = false
     @ObservationIgnored var youtubeHandler: ((String) -> Void)?
-    var geminiNarrationReady = false
-    var ttsUsesGemini = false
-    var ttsUsesSarvam = false
-    var sarvamReady = false
+    var narrationReady = false
     var isSynthesizingNarration = false
     var narratingSegmentIndex: Int? = nil
     var narratingTotalCount = 0
@@ -274,12 +275,12 @@ final class EditorShortcutActions {
         case "generate-ad-cues", "import-descriptions", "delete-descriptions": return activeSection == "descriptions"
         case "synthesize-tts", "synthesize-changed", "review-narration-issues", "review-narration-voices", "delete-narration":
             return ["descriptions", "ad-overview", "ad-transcript"].contains(activeSection)
-        case "import-ad-audio", "narration", "caption-ad-transcript":
+        case "import-ad-audio", "narration":
             return ["descriptions", "ad-transcript"].contains(activeSection)
         case "add", "reanalyze-selection", "undo", "redo": return ["transcript", "descriptions"].contains(activeSection)
         case "segment-select-all", "segment-deselect-all", "segment-edit-selected", "segment-delete-selected", "follow",
              "filter-segments", "clear-segment-filter", "sort-segments", "clear-segment-sort", "sort-start", "sort-duration-asc", "sort-duration-desc", "sort-origin",
-             "caption-cycle", "caption-off", "caption-transcript":
+             "caption-cycle", "caption-off", "caption-transcript", "caption-ad-transcript":
             return ["transcript", "descriptions", "ad-transcript"].contains(activeSection)
         case "copy-to", "segment-edit-mode": return ["transcript", "summary", "descriptions", "ad-transcript"].contains(activeSection)
         case "delete-current": return ["transcript", "summary", "descriptions"].contains(activeSection)
@@ -288,7 +289,7 @@ final class EditorShortcutActions {
         case "open-original-video-file", "reveal-original-video-file": return resultProject.flatMap { ProjectVideoFile.original.path(in: $0) } != nil
         case "open-ai-copy-file", "reveal-ai-copy-file": return resultProject.flatMap { ProjectVideoFile.analysisCopy.path(in: $0) } != nil
         case "play-original-video", "play-smaller-ai-copy": return !youtubeProject && resultProject?.analysisCopy != nil
-        case "regenerate-ai-copy": return resultProject?.showsAnalysisCopyAction == true
+        case "regenerate-ai-copy": return showsGeminiVideoTools && resultProject?.showsAnalysisCopyAction == true
         case "youtube-details", "youtube-refresh": return youtubeProject
         case "use-youtube-player", "use-local-video-player": return youtubeProject && offersYouTubePlayerChoice
         case "choose-playback-video": return youtubeProject
@@ -392,7 +393,7 @@ final class EditorShortcutActions {
         case "undo": return canUndoSegment
         case "redo": return canRedoSegment
         case "reanalyze-selection":
-            guard hasValidApiKey, !privateYouTubeProject else { return false }
+            guard aiReady(activeSection == "transcript" ? "reanalyze-transcript-segment" : "reanalyze-segment"), !privateYouTubeProject else { return false }
             return activeSection == "transcript" || (activeSection == "descriptions" && canGenerateDescriptions)
         case "segment-edit-mode": return segmentEditingAvailable
         case "segment-select-all": return segmentEditMode && segmentCount > 0 && selectedSegmentCount < segmentCount
@@ -404,16 +405,10 @@ final class EditorShortcutActions {
         case "caption-transcript": return captionControlsAvailable && hasTranscriptText
         case "caption-ad-transcript": return captionControlsAvailable && (hasTranscriptText || hasDescriptions)
         case "prepare-video": return !youtubeProject || ConnectivityService.shared.available(.youtube)
-        case "analyze", "transcribe", "generate-summary": return hasValidApiKey && !privateYouTubeProject
-        case "generate-ad-cues": return hasValidApiKey && !privateYouTubeProject && canGenerateDescriptions
-        case "synthesize-tts":
-            if ttsUsesGemini && !geminiNarrationReady { return false }
-            if ttsUsesSarvam && !sarvamReady { return false }
-            return descriptionCount > 0
-        case "synthesize-changed":
-            if ttsUsesGemini && !geminiNarrationReady { return false }
-            if ttsUsesSarvam && !sarvamReady { return false }
-            return hasNarrationAudio && hasChangedNarration
+        case "analyze", "transcribe", "generate-summary": return aiReady(action) && !privateYouTubeProject
+        case "generate-ad-cues": return aiReady(action) && !privateYouTubeProject && canGenerateDescriptions
+        case "synthesize-tts": return narrationReady && descriptionCount > 0
+        case "synthesize-changed": return narrationReady && hasNarrationAudio && hasChangedNarration
         case "review-narration-issues", "review-narration-voices": return true
         case "delete-transcript": return hasGeneratedTranscript
         case "delete-summary": return hasGeneratedSummary
@@ -474,7 +469,7 @@ struct AnalysisCopyMenuItems: View {
             }
             if actions.isCommandVisible("regenerate-ai-copy") {
                 Divider()
-                Button("Regenerate Smaller AI Copy", systemImage: "arrow.clockwise") { actions.run("regenerate-ai-copy") }
+                Button(actions.analysisCopyActionTitle, systemImage: "arrow.clockwise") { actions.run("regenerate-ai-copy") }
                     .disabled(!actions.canRun("regenerate-ai-copy"))
             }
         }
@@ -616,6 +611,35 @@ struct StudioCommands: Commands {
         if let allProjects { allProjects.run(action) } else { editor?.run(action) }
     }
 
+    @MainActor private struct ProcessingActions {
+        let studio: StudioModel
+        let openSettings: OpenSettingsAction
+        let youtube: Bool?
+        let showHistory: (() -> Void)?
+
+        func run(_ id: String) {
+            switch id {
+            case "ai-provider-settings":
+                SettingsSectionRequest.request("Gemini") // Existing internal identifier for AI.
+                openSettings()
+            case "narration-settings":
+                if let youtube { studio.voiceSettingsSource = youtube ? "youtube" : "local" }
+                SettingsSectionRequest.request("Narration")
+                openSettings()
+            case "show-processing-history":
+                showHistory?()
+            default:
+                break
+            }
+        }
+    }
+
+    private var processingActions: ProcessingActions {
+        ProcessingActions(studio: studio, openSettings: openSettings,
+            youtube: editor?.youtubeProject ?? allProjects?.project?.isYouTubeURLProject,
+            showHistory: browser?.requestProcessingHistory)
+    }
+
     @ViewBuilder private func libraryLanguageMenu() -> some View {
         Menu("Filter Projects by Language", systemImage: "translate") {
             if let allProjects {
@@ -751,6 +775,16 @@ struct StudioCommands: Commands {
                 }
                 .keyboardShortcut("v", modifiers: [.command, .shift])
                 .disabled(editor?.canRun("preview") != true)
+                if editor?.activeSection == "transcript", editor?.captionControlsAvailable == true {
+                    Menu("Transcript Overlay: \(captionModeTitle)", systemImage: captionModeIcon) {
+                        shortcutEntries(StudioShortcut.editor.filter { $0.id == "caption-cycle" })
+                        Divider()
+                        captionShortcutEntry("caption-off", mode: "off")
+                        captionShortcutEntry("caption-transcript", mode: "transcript")
+                        captionShortcutEntry("caption-ad-transcript", mode: "ad-transcript")
+                    }
+                    .disabled(editor?.playerUnavailable == true)
+                }
                 if editor?.youtubeProject == true || editor?.resultProject?.analysisCopy != nil {
                     Menu("Video Player", systemImage: "play.rectangle") {
                         AnalysisCopyMenuItems(actions: editor)
@@ -1068,6 +1102,19 @@ struct StudioCommands: Commands {
                     }
                 }
             }
+            if allProjects != nil || editor != nil {
+                Menu("AI Processing", systemImage: "cpu") {
+                    Button("AI Provider Settings…", systemImage: "slider.horizontal.3") { processingActions.run("ai-provider-settings") }
+                        .keyboardShortcut("p", modifiers: [.command, .option, .shift])
+                    Button("Narration Settings…", systemImage: "speaker.wave.2") { processingActions.run("narration-settings") }
+                        .keyboardShortcut("v", modifiers: [.command, .option, .shift])
+                    if allProjects == nil {
+                        Button("Show Processing History", systemImage: "clock.arrow.circlepath") { processingActions.run("show-processing-history") }
+                            .keyboardShortcut("h", modifiers: [.command, .option, .shift])
+                            .disabled(browser?.requestProcessingHistory == nil)
+                    }
+                }
+            }
             Menu("Analysis", systemImage: "sparkles") {
                 if allProjects != nil {
                     Button("Analyze Video…", systemImage: "sparkles") { runProject("analyze") }
@@ -1214,10 +1261,12 @@ struct StudioCommands: Commands {
     }
     @ViewBuilder private func captionShortcutEntry(_ id: String, mode: String) -> some View {
         if editor?.isCommandVisible(id) == true, let shortcut = StudioShortcut.editor.first(where: { $0.id == id }) {
-            Button(shortcut.title, systemImage: editor?.captionDisplayMode == mode ? "checkmark" : shortcut.icon) {
+            let selected = editor?.captionDisplayMode == mode
+            Button(shortcut.title, systemImage: selected ? "checkmark" : shortcut.icon) {
                 editor?.run(shortcut.id)
             }
             .keyboardShortcut(shortcut.key, modifiers: shortcut.modifiers)
+            .accessibilityAddTraits(selected ? .isSelected : [])
             .disabled(editor?.canRun(shortcut.id) != true)
         }
     }
@@ -1309,12 +1358,15 @@ struct ShortcutReferenceView: View {
                 Entry("Rename Selected Project", "Return (All Projects)"),
                 Entry("Settings", "Command + Comma"),
                 Entry("Open Project Settings", "Command + Shift + Comma (selected project or current editor)"),
+                Entry("AI Provider Settings", "Command + Option + Shift + P"),
+                Entry("Narration Settings", "Command + Option + Shift + V"),
                 Entry("VidiStudio Help", "Command + Option + Slash")
             ],
         .editorNavigation: editorRows(groups: ["Search"])
             + [
                 Entry("Show or Hide Project List", "Command + B"),
                 Entry("Show or Hide Inspector", "Command + Shift + B (requires a selected project)"),
+                Entry("Show Processing History", "Command + Option + Shift + H (editor)"),
                 Entry("Show or Hide Timeline", "View menu (project editor)"),
                 Entry("Show or Hide Thumbnail Images", "View menu (hidden by default)"),
                 Entry("Project List View", "Command + Option + 1"),

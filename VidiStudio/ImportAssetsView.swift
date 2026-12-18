@@ -437,6 +437,7 @@ struct TXTImportTimingView: View {
 
     @State private var rows: [ImportTimingRow] = []
     @State private var aiUsed = false
+    @State private var timingEvidence: ImportTimingEvidence?
     @State private var alignmentError: String?
 
     private var validation: [Int: String] {
@@ -466,10 +467,10 @@ struct TXTImportTimingView: View {
             HStack {
                 Button("Distribute Evenly", systemImage: "arrow.left.and.right") { distribute() }
                     .help("Give every line an equal share of the video")
-                Button("Auto-time with Gemini", systemImage: "sparkles") { align() }
-                    .disabled(!studio.hasValidApiKey || studio.busy)
-                    .help(studio.hasApiKey ? "Ask Gemini for proposed timing; review every row before saving" : "Enter your Gemini API key in Settings → Gemini to auto-time text")
-                    .requiresInternet(.gemini)
+                Button("Auto-time with " + studio.settings.providerTitle("text_rewrite", project: project), systemImage: "sparkles") { align() }
+                    .disabled(!studio.readyForAI("align-imported-text", project: project) || studio.busy)
+                    .help("Propose timing for review before saving")
+                    .requiresInternet(OnlineRequirements.services("align-imported-text", project: project, settings: studio.settings).first)
                 Spacer()
                 Text("\(rows.count) lines").font(.caption).foregroundStyle(.secondary)
             }
@@ -557,8 +558,9 @@ struct TXTImportTimingView: View {
                     if proposed[index].sourceLine <= 0 { proposed[index].sourceLine = index + 1 }
                 }
                 rows = proposed
+                timingEvidence = proposal.timingProposal
                 aiUsed = true
-                alignmentError = "Gemini proposed timing for \(proposed.count) lines. Review every row before saving."
+                alignmentError = "Proposed timing for \(proposed.count) lines. Review every row before saving."
             case .failure(let error):
                 alignmentError = error.localizedDescription
             }
@@ -567,7 +569,7 @@ struct TXTImportTimingView: View {
 
     private func save() {
         guard canSave else { return }
-        let payload: [String: Any] = [
+        var payload: [String: Any] = [
             "aiGenerated": aiUsed,
             "reviewed": true,
             "rows": rows.map { row in
@@ -580,6 +582,9 @@ struct TXTImportTimingView: View {
             },
         ]
         do {
+            if aiUsed, let timingEvidence {
+                payload["timingProposal"] = try JSONSerialization.jsonObject(with: JSONEncoder().encode(timingEvidence))
+            }
             let output = FileManager.default.temporaryDirectory
                 .appendingPathComponent("vidistudio-timing-\(UUID().uuidString).json")
             try JSONSerialization.data(withJSONObject: payload, options: [.prettyPrinted]).write(to: output, options: .atomic)

@@ -9,6 +9,8 @@ stubs='''import SwiftUI
 import Foundation
 @MainActor final class StudioModel {
  var listedProjects=[StudioProject]()
+ func showsCloudVideoActions(for project:StudioProject?) -> Bool { false }
+ func readyForAI(_ action:String, project:StudioProject)->Bool { hasValidApiKey && ConnectivityService.shared.available(.gemini) }
  func canManageProject(_ action:String,project:StudioProject)->Bool { !busy && project.folder != nil }
  func requestProjectManagement(_ action:String,project:StudioProject) {}
  func removeProjectFromList(_ project:StudioProject) {}
@@ -25,7 +27,7 @@ enum ProjectListSort { case lastOpened, name, duration, type }
 struct StudioProject {
  var id: String; var folder: URL?=URL(fileURLWithPath:"/tmp/project"); var integrityPlaceholder: Bool?=false
  var hasGeneratedContent=true; var isYouTubeURLProject=false; var canGenerateDescriptions=true
- var cloudVideo: String? = nil
+ var cloudVideo: String? = nil; var originalCloudVideo: String?; var requiresLocalYouTubePlayback=false
 }
 @MainActor final class ConnectivityService {
  enum Service { case youtube, gemini }; static let shared=ConnectivityService(); var online=true
@@ -57,6 +59,8 @@ checks='''
   model.apiKeyVerified=false; precondition(!a.canRun("transcribe"));model.apiKeyVerified=true
   model.isAIProcessingBlocked=true; precondition(!a.canRun("generate-summary"));model.isAIProcessingBlocked=false
   ConnectivityService.shared.online=false;precondition(!a.canRun("analyze"));precondition(a.canRun("export"));ConnectivityService.shared.online=true
+  var restricted=selected; restricted.isYouTubeURLProject=true; restricted.requiresLocalYouTubePlayback=true
+  precondition(!actions(restricted).canRun("analyze") && actions(restricted).canRun("export"))
   var damaged=selected;damaged.integrityPlaceholder=true
   precondition(!actions(damaged).canRun("export"));precondition(actions(damaged).canRun("delete-project"))
   var noContent=selected;noContent.hasGeneratedContent=false;noContent.canGenerateDescriptions=false

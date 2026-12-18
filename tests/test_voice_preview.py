@@ -12,12 +12,20 @@ from unittest.mock import patch, Mock
 from test_engine import engine
 
 class VoicePreview(unittest.TestCase):
+    def setUp(self):
+        # A catalog refresh may persist a plan. Never write the developer's settings.
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        env = patch.dict(os.environ, {'VIDISTUDIO_CONFIG': str(Path(directory.name) / 'config.json')})
+        env.start()
+        self.addCleanup(env.stop)
+
     def test_sarvam_preview_language_is_not_a_project_output_language(self):
         with patch.object(sys, 'argv', ['engine', 'preview-sarvam-sample', '--sarvam-model', 'bulbul:v4-flash', '--sarvam-voice', 'shubh_enhi_ads', '--sarvam-language', 'en-IN']), patch.object(engine.sarvam_tts, 'preview_sample') as preview, patch.object(engine, 'tool', return_value='ffmpeg'):
             engine.main()
         self.assertEqual(preview.call_args.args[:3], ('bulbul:v4-flash', 'shubh_enhi_ads', 'en-IN'))
 
-    def test_model_catalog_comes_from_available_generate_content_models(self):
+    def test_model_catalog_excludes_retired_models_even_if_still_listed(self):
         client = Mock()
         client.models.list.return_value = [
             SimpleNamespace(name='models/gemini-3.8-flash', display_name='Gemini 3.8 Flash', supported_actions=['generateContent', 'countTokens']),
@@ -30,8 +38,8 @@ class VoicePreview(unittest.TestCase):
         with patch.object(engine, 'gemini_client', return_value=client), redirect_stdout(output):
             engine.list_models()
         event = json.loads(output.getvalue())
+        self.assertNotIn('gemini-2.5-flash-preview-tts', [model['name'] for model in event['models']])
         self.assertEqual([model['name'] for model in event['models']], [
-            'gemini-2.5-flash-preview-tts',
             'gemini-3.8-flash',
             'gemini-3.8-flash-lite-tts',
         ])

@@ -37,7 +37,7 @@ struct ProjectGridView: View {
                                 Image(systemName: project.sourceIconName)
                                     .foregroundStyle(project.isYouTubeURLProject ? .red : .secondary)
                                     .help(project.sourceTitle)
-                                    .accessibilityLabel(project.sourceTitle)
+                                    .accessibilityHidden(true)
                                 Text("\(NarrationTimeFormat.projectDuration(project.duration)) · \(project.cues.count) descriptions")
                                     .font(.caption).foregroundStyle(.secondary)
                             }
@@ -50,7 +50,7 @@ struct ProjectGridView: View {
                     }
                     .buttonStyle(.plain)
                     .simultaneousGesture(TapGesture(count: 2).onEnded { open(project) })
-                    .accessibilityLabel("\(project.name), \(project.sourceTitle), duration \(NarrationTimeFormat.spokenProjectDuration(project.duration)), \(project.projectBrowserAccessibilityLabel)\(integrity[project.id].flatMap { $0.isHealthy ? nil : ", \($0.accessibilityLabel)" } ?? "")")
+                    .accessibilityLabel("\(project.accessibleProjectName), duration \(NarrationTimeFormat.spokenProjectDuration(project.duration)), \(project.projectBrowserAccessibilityLabel)\(integrity[project.id].flatMap { $0.isHealthy ? nil : ", \($0.accessibilityLabel)" } ?? "")")
                     .accessibilityHint("Double-click to open this project in a new window")
                     .accessibilityAction(named: "Open Project") { open(project) }
                     .accessibilityAddTraits(selection == project.id ? [.isSelected] : [])
@@ -73,7 +73,7 @@ struct ProjectGridView: View {
                                 openProjectConfiguration(project, studio: studio)
                             }
                         }
-                        ProjectAnalysisMenu(project: project, busy: busy, hasApiKey: hasApiKey, apiKeyVerified: apiKeyVerified, aiProcessingBlocked: aiProcessingBlocked) { command in
+                        ProjectAnalysisMenu(project: project, busy: busy, studio: studio) { command in
                             process(project, command)
                         }
                         .disabled(project.integrityPlaceholder == true)
@@ -152,6 +152,7 @@ struct ProjectBrowserActions {
     var listModel: StudioModel? = nil
     var preserveOpenProject = false
     var editorModel: StudioModel? = nil
+    var requestProcessingHistory: (() -> Void)? = nil
 
     var canShowDeleteProject: Bool {
         guard let model = editorModel ?? listModel else { return true }
@@ -231,8 +232,7 @@ struct AllProjectsActions {
         case "delete-content": return project.hasGeneratedContent
         case "prepare-video": return !project.isYouTubeURLProject || ConnectivityService.shared.available(.youtube)
         case "analyze", "transcribe", "generate-summary", "generate-ad-cues":
-            return !project.requiresLocalYouTubePlayback && studio.canUseAI(for: project)
-                && ConnectivityService.shared.available(.gemini) && (action != "generate-ad-cues" || project.canGenerateDescriptions)
+            return !project.requiresLocalYouTubePlayback && studio.readyForAI(action, project: project) && (action != "generate-ad-cues" || project.canGenerateDescriptions)
         default: return false
         }
     }

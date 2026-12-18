@@ -10,6 +10,12 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
+# Burning captions needs the app's FFmpeg with libass, also for source calls.
+if __package__:
+    from .test_engine import setUpModule
+else:
+    from test_engine import setUpModule
+
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT/'engine'))
 import language_results as lr

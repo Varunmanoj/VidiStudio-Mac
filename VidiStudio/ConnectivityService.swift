@@ -4,12 +4,13 @@ import AppKit
 import SwiftUI
 
 enum OnlineService: String, CaseIterable, Sendable {
-    case gemini, sarvam, elevenlabs, youtube, voices
-    var name: String { switch self { case .elevenlabs: "ElevenLabs"; case .sarvam: "Sarvam"; case .gemini: "Gemini"; case .youtube: "YouTube"; case .voices: "Voice downloads" } }
+    case gemini, openai, sarvam, elevenlabs, youtube, voices
+    var name: String { switch self { case .elevenlabs: "ElevenLabs"; case .sarvam: "Sarvam"; case .gemini: "Gemini"; case .openai: "OpenAI"; case .youtube: "YouTube"; case .voices: "Voice downloads" } }
     var origin: URL {
         let address = switch self {
         case .elevenlabs: "https://api.elevenlabs.io/"
         case .sarvam: "https://api.sarvam.ai/"
+        case .openai: "https://api.openai.com/v1/models"
         case .gemini: "https://generativelanguage.googleapis.com/"
         case .youtube: "https://www.youtube.com/"
         case .voices: "https://huggingface.co/"
@@ -72,6 +73,9 @@ final class ConnectivityService {
         }
     }
     private var voiceSelectionWarning = VoiceSelectionWarning()
+    func noteVoiceConnection(_ service: OnlineService?, state: ConnectionState) {
+        voiceSelectionWarning.noteConnection(service, state: state)
+    }
     func warnVoiceSelection(_ service: OnlineService?) {
         guard voiceSelectionWarning.shouldWarn(service, state: service.map(state) ?? .available), let service else { return }
         showVoiceFailure(service, fallback: "")

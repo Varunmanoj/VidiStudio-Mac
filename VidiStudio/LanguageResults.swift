@@ -5,14 +5,20 @@ import AVFoundation
 struct OutputLanguage: Identifiable, Hashable {
     let id: String
     let title: String
-    static let options: [OutputLanguage] = {
+    private static let catalog: [String: Any] = {
         let url = Bundle.main.resourceURL?.appendingPathComponent("Engine/_internal/ai-defaults.json")
         let data = url.flatMap { try? Data(contentsOf: $0) }
-        let json = data.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
-        let values = json?["outputLanguageOptions"] as? [String: String] ?? [:]
+        return data.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] } ?? [:]
+    }()
+    private static let openAICodes = Set(catalog["openAIOutputLanguageCodes"] as? [String] ?? [])
+    static let options: [OutputLanguage] = {
+        let values = catalog["outputLanguageOptions"] as? [String: String] ?? [:]
         return [OutputLanguage(id: "auto", title: "Auto")] + values.map { OutputLanguage(id: $0.key, title: $0.value) }
             .sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
     }()
+    static func generationOptions(requiresOpenAI: Bool) -> [OutputLanguage] {
+        requiresOpenAI ? options.filter { $0.id == "auto" || openAICodes.contains($0.id) } : options
+    }
     static func title(_ code: String) -> String { options.first { $0.id == code }?.title ?? code }
     static func projectFilterOptions(_ projects: [StudioProject]) -> [OutputLanguage] {
         let codes = Set(projects.flatMap(\.projectFilterLanguageCodes))
@@ -21,6 +27,9 @@ struct OutputLanguage: Identifiable, Hashable {
     }
 }
 
+// The engine owns this legacy object. Only its presence is needed for attribution.
+struct LegacyCaptionSource: Codable {}
+
 struct SavedLanguagePayload: Codable {
     var descriptionTimingAudit: DescriptionTimingAudit?
     var narrationEngine: String?
@@ -28,6 +37,11 @@ struct SavedLanguagePayload: Codable {
     var transcript: [Segment]?
     var summary: String?
     var summaryOriginSource: String?
+    var summaryOrigin: String?
+    var transcriptGenerated: Bool?
+    var summaryGenerated: Bool?
+    var descriptionsGenerated: Bool?
+    var youtubeCaptionSource: LegacyCaptionSource?
     var cues: [Segment]?
     var importedAudioDescription: ImportedAudioDescription?
     var importedADTranscript: ImportedADTranscript?
@@ -64,10 +78,13 @@ struct SavedLanguageResult: Codable, Identifiable {
     var sourceResultIDs: [String: String]?
     var sourceAsset: SavedSourceAsset?
     var aiProcessing: [String: SavedAIProcessing]?
+    var processingSteps: [String: ProcessingStep]?
+    var processing: ProcessingRefs?
+    var processingHistoryVersion: Int?
+    var previousAIProcessing: [String: SavedAIProcessing]?
+    var sourceProcessing: [String: ProcessingInput]?
     var showsNarrationProvider: Bool {
-        kind == "descriptions" && (aiProcessing?["narration"] != nil || (payload.cues ?? []).contains {
-            $0.audio != nil && ($0.resolvedAudioEngine ?? payload.narrationEngine) == "gemini"
-        })
+        kind == "descriptions" && (aiProcessing?["narration"] != nil || !(payload.cues ?? []).isEmpty)
     }
     var title: String {
         let date = Date(timeIntervalSince1970: createdAt).formatted(date: .abbreviated, time: .shortened)
@@ -124,25 +141,21 @@ struct SavedLanguageResult: Codable, Identifiable {
 
     var analysisProvider: SavedAIProvider? {
         guard state == "saved", ["transcript", "summary", "descriptions"].contains(kind) else { return nil }
-        if let processing = aiProcessing?["text"] {
-            return SavedAIProvider(rawValue: processing.provider) ?? .unknown
-        }
-        let nonAIOrigins = ["manual", "imported", "imported_modified"]
-        if nonAIOrigins.contains(origin) { return nil }
-        if origin == "ai" || origin == "ai_modified" { return .unknown }
-        if kind == "summary" { return hasContent ? .unknown : nil }
-        let rows = kind == "transcript" ? payload.transcript ?? [] : payload.cues ?? []
-        return rows.contains { !nonAIOrigins.contains($0.origin ?? "") } ? .unknown : nil
+        guard let processing = versionFact("text") else { return nil }
+        let value = processing.provider
+        if ["manual", "imported", "none"].contains(value) { return nil }
+        return SavedAIProvider(rawValue: SegmentProvider.filterID(value)) ?? .unknown
     }
 }
 
 enum SavedAIProvider: String, CaseIterable {
     case geminiDeveloper = "gemini-developer"
-    case vidi, none, unknown
+    case openai, vidi, none, unknown
 
     var title: String {
         switch self {
         case .geminiDeveloper: "Gemini Developer API"
+        case .openai: "OpenAI"
         case .vidi: "Vidi Account"
         case .none: "No AI processing"
         case .unknown: "Not recorded"
@@ -163,7 +176,7 @@ enum SavedAIProvider: String, CaseIterable {
         case "all": "line.3.horizontal.decrease.circle"
         case "none": "minus.circle"
         case "unknown": "questionmark.circle"
-        default: "sparkles"
+        default: ProviderDisplay.symbol(option, fallback: "sparkles")
         }
     }
 }
@@ -171,9 +184,33 @@ enum SavedAIProvider: String, CaseIterable {
 struct SavedAIProcessing: Codable {
     var provider: String
     var source: String
+    var model: String?
+    var returnedModel: String?
+    var voice: String?
+    var channel: String?
     var title: String {
-        let label = (SavedAIProvider(rawValue: provider) ?? .unknown).title
+        let name = source == "legacy" ? SegmentProvider.title(provider) :
+            (SavedAIProvider(rawValue: provider)?.title ?? SegmentProvider.title(provider))
+        let detail = AIModelDisplay.label(provider: provider, model: model, returned: returnedModel, voice: voice)
+        let label = detail.isEmpty ? name : name + " · " + detail
+        if source == "legacy" && provider == "gemini-developer" { return label + " (earlier version)" }
         return source == "assigned" ? label + " (assigned)" : label
+    }
+}
+
+// Some Store-era manifests contain a model or voice without a provider/source.
+extension SavedAIProcessing {
+    init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        let saved = try values.decodeIfPresent(String.self, forKey: .provider) ?? ""
+        let origin = try values.decodeIfPresent(String.self, forKey: .source)
+        let earlier = saved.isEmpty || (saved == "unknown" && origin != "assigned")
+        provider = earlier ? "gemini-developer" : saved
+        source = earlier ? "legacy" : origin ?? "recorded"
+        model = try values.decodeIfPresent(String.self, forKey: .model)
+        returnedModel = try values.decodeIfPresent(String.self, forKey: .returnedModel)
+        voice = try values.decodeIfPresent(String.self, forKey: .voice)
+        channel = try values.decodeIfPresent(String.self, forKey: .channel)
     }
 }
 
@@ -237,13 +274,19 @@ extension StudioProject {
         var results: [SavedLanguageResult] = []
         for kind in ["transcript", "summary", "descriptions", "adAudio"] {
             let content = kind == "transcript" ? !transcript.isEmpty : kind == "summary" ? !summary.isEmpty : kind == "descriptions" ? (!cues.isEmpty || importedADTranscript?.segments.isEmpty == false) : importedAudioDescription != nil
-            if content {
+            let generated = ["transcript": transcriptGenerated, "summary": summaryGenerated,
+                             "descriptions": descriptionsGenerated][kind] ?? false
+            if content || generated == true {
                 let assetKind = kind == "descriptions" ? (importedADTranscript?.mode == "combined" ? "combined" : "narration") : kind
                 results.append(SavedLanguageResult(id: id + "-legacy-" + kind, kind: kind, language: "auto", version: 1,
                     createdAt: createdAt, updatedAt: updatedAt, origin: kind == "summary" ? summaryOrigin ?? "unknown" : "unknown", state: "saved",
                     payload: SavedLanguagePayload(narrationEngine: kind == "descriptions" ? narrationEngine : nil,
+                        narrationVoice: kind == "descriptions" ? narrationVoice : nil,
                         transcript: kind == "transcript" ? transcript : nil, summary: kind == "summary" ? summary : nil,
                         summaryOriginSource: kind == "summary" ? summaryOriginSource : nil,
+                        summaryOrigin: summaryOrigin, transcriptGenerated: transcriptGenerated,
+                        summaryGenerated: summaryGenerated, descriptionsGenerated: descriptionsGenerated,
+                        youtubeCaptionSource: youtubeCaptionSource,
                         cues: kind == "descriptions" ? cues : nil, importedAudioDescription: kind == "adAudio" ? importedAudioDescription : nil,
                         importedADTranscript: kind == "descriptions" ? importedADTranscript : nil), sourceAsset: importedAssets?[assetKind]))
             }
@@ -285,7 +328,7 @@ extension StudioProject {
     func matchesLanguage(_ code: String) -> Bool { code == "all" || projectFilterLanguageCodes.contains(code) }
 
     var projectFilterAIProviders: Set<SavedAIProvider> {
-        var providers = Set(savedLanguageResults.compactMap(\.analysisProvider))
+        var providers = Set(savedLanguageResults.flatMap(\.analysisProviders))
         providers.remove(.none)
         if integrityPlaceholder == true { providers.insert(.unknown) }
         return providers.isEmpty ? [.none] : providers
@@ -303,6 +346,7 @@ struct OutputLanguagePicker: View {
     var includesAuto = true
     var includesFollowProject = false
     var options: [OutputLanguage] = OutputLanguage.options
+    var showsChoicesMenu = false
     var body: some View {
         Picker(title, selection: $selection) {
             if includesAll { Text("All Languages").tag("all") }
@@ -310,6 +354,14 @@ struct OutputLanguagePicker: View {
             ForEach(options.filter { includesAuto || $0.id != "auto" }) { option in Text(option.title).tag(option.id) }
         }.pickerStyle(.menu)
             .accessibilityLabel(title)
+            .contextMenu {
+                if showsChoicesMenu {
+                    ForEach(options.filter { includesAuto || $0.id != "auto" }) { option in
+                        Toggle(option.title, systemImage: "globe", isOn: Binding(
+                            get: { selection == option.id }, set: { if $0 { selection = option.id } }))
+                    }
+                }
+            }
     }
 }
 
@@ -317,6 +369,7 @@ struct InspectorAIProcessing: View {
     @Bindable var studio: StudioModel
     let project: StudioProject
     let editorActions: EditorShortcutActions
+    @Binding var focusRequest: Bool
 
     private var kinds: [String] {
         if editorActions.activeSection == "ad-overview" { return ["transcript", "summary", "descriptions"] }
@@ -324,20 +377,34 @@ struct InspectorAIProcessing: View {
     }
 
     var body: some View {
-        InspectorSection("AI Processing") {
+        InspectorSection("AI Processing", focusRequest: $focusRequest) {
+            let overview = editorActions.activeSection == "ad-overview"
+            let language = overview ? project.overviewLanguageCode : project.languageCode
             if studio.busy, let processing = studio.activeAIProcessing, processing.projectID == project.id,
-               let provider = SavedAIProvider(rawValue: processing.provider) {
-                InspectorInformationRow(label: "Processing with", value: provider.title)
+               let provider = SavedAIProvider(rawValue: processing.provider),
+               (studio.processingSection.map { kinds.contains($0) } ?? (!studio.isSynthesizingNarration || kinds.contains("descriptions"))) {
+                ProviderInformationRow(label: "Processing with",
+                    value: AIModelDisplay.active(provider.title, model: processing.model))
             }
             ForEach(kinds, id: \.self) { kind in
-                let language = editorActions.activeSection == "ad-overview" ? project.overviewLanguageCode : project.languageCode
-                let result = project.languageResults(kind: kind, language: language).first {
-                    $0.id == project.activeLanguageResultID(kind, language: language)
-                }
+                let result = project.processingResult(kind, language: language)
                 let title = kind == "descriptions" ? "Audio Descriptions" : SavedLanguageResult.kindTitle(kind)
+                if kind != kinds.first { Divider() }
+                if kinds.count > 1 {
+                    Text(title).font(.caption.bold()).accessibilityAddTraits(.isHeader).accessibilityHeading(.h3)
+                }
+                let task = kind == "descriptions" ? "audio_descriptions" : kind
+                ProviderInformationRow(label: "Analysis provider", value: studio.settings.analysisLabel(task, project: project))
                 providerRow(title, result: result, task: "text")
-                if let result, result.showsNarrationProvider {
+                if let result, result.processingSteps != nil, let timing = result.providerSummary("timing", project: project) {
+                    ProviderInformationRow(label: result.timingLabel, value: timing)
+                }
+                if kind == "descriptions", let result, result.showsNarrationProvider {
                     providerRow("Narration", result: result, task: "narration")
+                }
+                if !overview, let result {
+                    InspectorProcessingHistory(result: result,
+                        selectedID: editorActions.selectedSegmentKind == kind ? editorActions.selectedProcessingSegmentID : nil)
                 }
             }
         }
@@ -349,10 +416,15 @@ struct InspectorAIProcessing: View {
     }
 
     @ViewBuilder private func providerRow(_ title: String, result: SavedLanguageResult?, task: String) -> some View {
-        let processing = result?.aiProcessing?[task]
-        let value = result == nil ? "No saved result" : processing?.title ?? SavedAIProvider.unknown.title
+        let processing = result?.versionFact(task)
+        let counts = result?.providerSummary(task, project: project)
+        let legacy = result?.previousAIProcessing?[task] ?? (result?.processingSteps == nil ? processing : nil)
+        let value = result == nil ? "No saved result" : counts ?? processing?.title ?? SavedAIProvider.unknown.title
         VStack(alignment: .leading, spacing: 4) {
-            InspectorInformationRow(label: title, value: value)
+            ProviderInformationRow(label: "Created with · " + title, value: value)
+            if let legacy, counts != nil {
+                ProviderInformationRow(label: "Version label · " + title, value: legacy.title)
+            }
             if let result, processing?.source != "recorded" {
                 Menu("Assign \(title) Provider", systemImage: "tag") {
                     providerChoices(result, task: task)
@@ -373,13 +445,13 @@ struct InspectorAIProcessing: View {
     private func providerChoices(_ result: SavedLanguageResult, task: String) -> some View {
         ForEach(SavedAIProvider.allCases.filter { $0 != .vidi }, id: \.rawValue) { provider in
             let selected = provider.rawValue == (result.aiProcessing?[task]?.provider ?? "unknown")
-            Button(provider.title, systemImage: selected ? "checkmark" : "tag") {
-                guard !selected, canAssign(result, task: task) else { return }
+            Button(provider.title, systemImage: selected ? "checkmark" : ProviderDisplay.symbol(provider.rawValue, fallback: "tag")) {
+                guard !selected, studio.canSelectProvider(provider.rawValue), canAssign(result, task: task) else { return }
                 editorActions.languageAction?("assign-result-ai-provider", [
                     "--result-id", result.id, "--ai-task", task, "--ai-provider", provider.rawValue
                 ])
             }
-            .disabled(selected)
+            .disabled(selected || !studio.canSelectProvider(provider.rawValue))
         }
     }
 }
@@ -430,7 +502,7 @@ struct LanguageResultControls: View {
         }
     }
     @ViewBuilder private var controls: some View {
-
+        if editModeToggle == nil {
             Picker(editorActions.segmentEditMode ? "Edit Project Language" : "View Project Language", selection: Binding(get: {
                 editorActions.segmentEditMode || project.availableViewingLanguages.contains(project.languageCode) ? project.languageCode : "unavailable"
             }, set: { code in if code != "unavailable" { run("select-language", ["--language", code]) } })) {
@@ -440,14 +512,20 @@ struct LanguageResultControls: View {
                 ForEach(OutputLanguage.options.filter { editorActions.segmentEditMode || project.availableViewingLanguages.contains($0.id) }) { option in
                     Text(project.viewingLanguageTitle(option.id)).tag(option.id)
                 }
-            }.pickerStyle(.menu).disabled(!editorActions.available || editorActions.hasUnsavedSummaryEdits || (!editorActions.segmentEditMode && project.availableViewingLanguages.isEmpty))
+            }.pickerStyle(.menu)
+                .accessibilityIdentifier("editor-project-language")
+                .disabled(!editorActions.available || editorActions.hasUnsavedSummaryEdits || (!editorActions.segmentEditMode && project.availableViewingLanguages.isEmpty))
+        }
 
             if showsCopyControls {
                 Button(editorActions.currentSectionCopyTitle, systemImage: "doc.on.doc") { editorActions.copyCurrentSection() }
                     .disabled(!editorActions.canRun("copy-to"))
             }
             if let editModeToggle {
-                Button(editorActions.segmentEditMode ? "Finish Editing Languages" : "Edit Languages", action: editModeToggle)
+                let title = editorActions.segmentEditMode ? "Finish Editing Result Languages" : "Edit Result Languages"
+                let icon = editorActions.segmentEditMode ? "checkmark" : "pencil"
+                Button(title, systemImage: icon, action: editModeToggle)
+                    .contextMenu { Button(title, systemImage: icon, action: editModeToggle) }
                     .disabled(!editorActions.available || editorActions.hasUnsavedSummaryEdits)
             } else if editorActions.segmentEditingAvailable {
                 Button(editorActions.segmentEditModeTitle, systemImage: editorActions.segmentEditMode ? "checkmark" : "pencil") { editorActions.run("segment-edit-mode") }
@@ -656,7 +734,7 @@ struct LanguageCopyView: View {
     }
     private var included: [String] { copyKinds.filter { kinds.contains($0) && !results($0).isEmpty && (!selectedOnly || selection.segmentIDs[$0] != nil) } }
     private var canSubmit: Bool {
-        canCopy() && source != target && !included.isEmpty && (!translateText || (studio.hasValidApiKey && target != "auto"))
+        canCopy() && source != target && !included.isEmpty && (!translateText || (studio.readyForAI("translate-results", project: project) && target != "auto"))
     }
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
@@ -666,8 +744,8 @@ struct LanguageCopyView: View {
             OutputLanguagePicker(title: "Target Language", selection: $target, includesAuto: !translateText)
             if source == target {
                 Text("Choose a different target language.").font(.caption).foregroundStyle(.secondary)
-            } else if translateText && !studio.hasValidApiKey {
-                Text(studio.hasApiKey ? "Gemini is unavailable. Check connection and API key." : "Add a Gemini API key in Settings.").font(.caption).foregroundStyle(.secondary)
+            } else if translateText && !studio.readyForAI("translate-results", project: project) {
+                Text("Check the translation provider in Settings > AI.").font(.caption).foregroundStyle(.secondary)
             }
             if !selection.segmentIDs.isEmpty { Toggle("Selected Segments Only", isOn: $selectedOnly).onChange(of: selectedOnly) { if selectedOnly { versions = [:] } } }
             HStack {

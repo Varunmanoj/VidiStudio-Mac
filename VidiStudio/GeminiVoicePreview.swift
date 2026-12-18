@@ -72,7 +72,7 @@ private struct GeminiNarrationCatalog: View {
     private var query: String { search.trimmingCharacters(in: .whitespacesAndNewlines) }
     private var canSearchLibrary: Bool { !query.isEmpty && lookup == nil && studio.canUseSelectedGeminiNarration }
     private var results: [GeminiNarrationVoice] {
-        let selected = studio.settings.geminiNarrationVoice
+        let selected = studio.voiceSettings.geminiNarrationVoice
         let found = GeminiNarrationVoice.prebuilt + extraVoices
         return found.contains(where: { $0.id == selected.id }) ? found : found + [selected]
     }
@@ -131,7 +131,7 @@ private struct GeminiNarrationCatalog: View {
                 if lookup != nil { ProgressView().controlSize(.small).accessibilityLabel("Searching voice library") }
                 if !status.isEmpty { Text(status).font(.caption) }
             }
-            Text("Selected: " + studio.settings.geminiNarrationVoice.name).font(.callout)
+            Text("Selected: " + studio.voiceSettings.geminiNarrationVoice.name).font(.callout)
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 10) {
                     if visibleVoices.isEmpty { Text("No matching voices").foregroundStyle(.secondary) }
@@ -164,7 +164,7 @@ private struct GeminiNarrationCatalog: View {
     }
 
     private func voiceRow(_ voice: GeminiNarrationVoice) -> some View {
-        let selected = voice.id == studio.settings.geminiNarrationVoice.id
+        let selected = voice.id == studio.voiceSettings.geminiNarrationVoice.id
         let styleLabel = GeminiNarrationVoice.prebuilt.contains { $0.id == voice.id } ? voice.description : ""
         let details = [voice.languageLabel, styleLabel].filter { !$0.isEmpty }.joined(separator: ", ")
         let active = voice.id == sampleID && (preview.loading || preview.playing)
@@ -172,7 +172,7 @@ private struct GeminiNarrationCatalog: View {
             && !sampleText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && sampleText.count <= 500
         return HStack {
             Button {
-                studio.settings.geminiNarrationVoice = voice
+                studio.voiceSettings.geminiNarrationVoice = voice
             } label: {
                 HStack {
                     Image(systemName: selected ? "checkmark.circle.fill" : "circle")
@@ -194,7 +194,7 @@ private struct GeminiNarrationCatalog: View {
             .accessibilityLabel((active ? "Stop sample of " : "Play sample of ") + voice.name)
         }
         .contextMenu {
-            Toggle(isOn: Binding(get: { selected }, set: { if $0 { studio.settings.geminiNarrationVoice = voice } })) {
+            Toggle(isOn: Binding(get: { selected }, set: { if $0 { studio.voiceSettings.geminiNarrationVoice = voice } })) {
                 Label("Select " + voice.name, systemImage: "person.wave.2")
             }
             Button("Play Sample", systemImage: "play.circle") { if canPlay { play(voice) } }.disabled(!canPlay)
@@ -203,7 +203,7 @@ private struct GeminiNarrationCatalog: View {
     }
 
     private func play(_ voice: GeminiNarrationVoice) {
-        var settings = studio.settings
+        var settings = studio.voiceSettings
         settings.geminiNarrationVoice = voice
         sampleID = voice.id
         preview.play(settings: settings, text: sampleText)
@@ -224,7 +224,7 @@ private struct GeminiNarrationCatalog: View {
     private func searchLibrary() {
         guard canSearchLibrary else { return }
         let query = query
-        let settings = studio.settings
+        let settings = studio.voiceSettings
         status = ""
         lookup = Task {
             defer { if !Task.isCancelled { lookup = nil } }
@@ -294,7 +294,8 @@ private enum GeminiVoiceLibrary {
     private var directories: [URL] = []
     private func cacheKey(_ settings: StudioSettings, _ text: String) -> String {
         // Session-only key; never logged or persisted.
-        [settings.aiProvider, settings.vertexAuth, settings.vertexProject, settings.vertexModels["tts_audio"] ?? "", settings.apiVersion, settings.models["tts_audio"] ?? "", settings.geminiNarrationVoice.id, settings.prompts["tts_audio"]?["user_prompt"] ?? "", text].joined(separator: "\u{0}")
+        if settings.ttsMode == "openai" { return [settings.narrationSignature, text].joined(separator: "\u{0}") }
+        return [settings.aiProvider, settings.vertexAuth, settings.vertexProject, settings.vertexModels["tts_audio"] ?? "", settings.apiVersion, settings.models["tts_audio"] ?? "", settings.geminiNarrationVoice.id, settings.prompts["tts_audio"]?["user_prompt"] ?? "", text].joined(separator: "\u{0}")
     }
     func hasCached(settings: StudioSettings, text: String) -> Bool { cache[cacheKey(settings, text)].map { FileManager.default.fileExists(atPath: $0.path) } ?? false }
     func play(settings: StudioSettings, text: String) {
@@ -302,8 +303,9 @@ private enum GeminiVoiceLibrary {
         error = nil
         let key = cacheKey(settings, text)
         if let file = cache[key] { guard VoiceSampleSession.shared.begin(sampleOwner) else { return }; playFile(file); return }
-        guard ConnectivityService.shared.available(.gemini) else { error = ConnectivityService.shared.reason(.gemini); return }
-        guard settings.hasApiKey else { error = "Connect an AI provider in Settings > AI to preview this voice."; return }
+        let service: OnlineService = settings.ttsMode == "openai" ? .openai : .gemini
+        guard ConnectivityService.shared.available(service) else { error = ConnectivityService.shared.reason(service); return }
+        guard service == .openai ? DeveloperKeyVerification.openAI.accepts(settings.openAIKey) : DeveloperKeyVerification.shared.accepts(settings.apiKey) else { error = "Connect an AI provider in Settings > AI to preview this voice."; return }
         if settings.aiProvider == "vertex", settings.vertexAuth == "express" { error = "Use Google sign-in in Settings → AI for Gemini narration."; return }
         guard let engine = Bundle.main.resourceURL?.appendingPathComponent("Engine/vidistudio-engine") else {
             error = "A required part of VidiStudio is unavailable. Reinstall the application, then try again."
@@ -327,7 +329,11 @@ private enum GeminiVoiceLibrary {
             task.executableURL = engine
             task.arguments = ["preview-tts", "--output", file.path, "--text", text]
             var environment = ProcessInfo.processInfo.environment.merging(["VIDISTUDIO_CONFIG": config.path, "VIDISTUDIO_NETWORK_EVENTS": "1"]) { _, new in new }
-            if !apiKey.isEmpty { environment["VIDISTUDIO_API_KEY"] = apiKey }
+            for field in ["VIDISTUDIO_API_KEY", "VIDISTUDIO_OPENAI_API_KEY", "OPENAI_API_KEY", "VIDISTUDIO_SARVAM_API_KEY", "VIDISTUDIO_ELEVENLABS_API_KEY"] {
+                environment.removeValue(forKey: field)
+            }
+            if service == .openai { environment["VIDISTUDIO_OPENAI_API_KEY"] = settings.openAIKey }
+            else if !apiKey.isEmpty { environment["VIDISTUDIO_API_KEY"] = apiKey }
             task.environment = environment
             task.standardOutput = pipe; task.standardError = FileHandle.nullDevice
             try task.run(); process = task; loading = true
@@ -348,7 +354,7 @@ private enum GeminiVoiceLibrary {
                 loading = false; process = nil
                 if connectionWatch.interrupted { failure = "Connection interrupted. Connect to the internet and try again." }
                 if let failure {
-                    self.error = UserFacingIssue.forEngine(command: "preview-tts", technicalDetails: failure).message
+                    self.error = service == .openai ? failure : UserFacingIssue.forEngine(command: "preview-tts", technicalDetails: failure).message
                     UserFacingIssueReporter.record(failure, context: "Create Gemini voice sample")
                 }
                 else if FileManager.default.fileExists(atPath: file.path) { cache[key] = file; playFile(file) }
@@ -383,14 +389,14 @@ struct GeminiVoiceBrowser: View {
     @Bindable var studio: StudioModel
     @State private var preview = GeminiVoicePreview()
     @State private var sample = "Hello. This is a sample of audio description narration in VidiStudio."
-    private var sampleCached: Bool { preview.hasCached(settings: studio.settings, text: sample) }
+    private var sampleCached: Bool { preview.hasCached(settings: studio.voiceSettings, text: sample) }
     private var canPlaySample: Bool {
-        !VoiceSampleSession.shared.busy && !sample.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        studio.verifiedGeminiKey && !VoiceSampleSession.shared.busy && !sample.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             && sample.count <= 500 && (sampleCached || studio.canUseGeminiNarration)
     }
     private func playSample() {
         guard canPlaySample, sampleCached || studio.authorizeAIConnection(for: "preview-tts", project: nil) else { return }
-        preview.play(settings: studio.settings, text: sample)
+        preview.play(settings: studio.voiceSettings, text: sample)
     }
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -401,6 +407,7 @@ struct GeminiVoiceBrowser: View {
             }
             if studio.activeAIConnection != .express {
                 GeminiNarrationCatalog(studio: studio, sampleText: sample)
+                    .disabled(!studio.verifiedGeminiKey)
                     .id(studio.activeAIConnection)
             }
             TextField("Sample text", text: $sample, axis: .vertical).lineLimit(2...4)
@@ -413,14 +420,18 @@ struct GeminiVoiceBrowser: View {
                         Button("Play Sample") { playSample() }.disabled(!canPlaySample)
                         Button("Stop Sample") { preview.stop() }.disabled(!preview.loading && !preview.playing)
                     }
-                    .help("Play sample of Gemini voice \(studio.settings.geminiNarrationVoice.name)")
-                    .requiresInternet(preview.loading || preview.playing || preview.hasCached(settings: studio.settings, text: sample) ? nil : .gemini)
-                    .accessibilityLabel((preview.loading || preview.playing ? "Stop sample of " : "Play sample of ") + "Gemini voice " + studio.settings.geminiNarrationVoice.name)
+                    .help("Play sample of Gemini voice \(studio.voiceSettings.geminiNarrationVoice.name)")
+                    .requiresInternet(preview.loading || preview.playing || preview.hasCached(settings: studio.voiceSettings, text: sample) ? nil : .gemini)
+                    .accessibilityLabel((preview.loading || preview.playing ? "Stop sample of " : "Play sample of ") + "Gemini voice " + studio.voiceSettings.geminiNarrationVoice.name)
+                NarrationDefaultsButton(id: "gemini-controls-reset") {
+                    preview.stop()
+                    studio.voiceSettings.geminiNarrationVoice = GeminiNarrationVoice(id: "Kore", name: "Kore")
+                }
                 if preview.loading { ProgressView().controlSize(.small).accessibilityLabel("Generating voice sample") }
             }
             if let error = preview.error { Text(error).foregroundStyle(.red).accessibilityLabel("Voice preview error: \(error)") }
         }
-        .onChange(of: studio.settings.geminiNarrationVoice) { _, _ in preview.stop() }
+        .onChange(of: studio.voiceSettings.geminiNarrationVoice) { _, _ in preview.stop() }
         .onChange(of: studio.activeAIConnection) { _, _ in preview.stop() }
         .onChange(of: sample) { _, _ in preview.stop() }
         .onReceive(Timer.publish(every: 0.3, on: .main, in: .common).autoconnect()) { _ in preview.updatePlayback() }

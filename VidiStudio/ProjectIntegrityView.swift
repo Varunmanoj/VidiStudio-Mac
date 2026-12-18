@@ -311,7 +311,7 @@ struct ProjectIntegrityDetailsSheet: View {
                 .disabled(busy || !narrationActionEnabled)
                 .help(narrationActionEnabled
                     ? "Recreate narration audio for AD segments whose audio file was removed"
-                    : "A valid Gemini API key is required to regenerate Gemini TTS narration")
+                    : "Check the selected voice and connection in Settings.")
             }
             if report.canRegenerateVideoArtifacts, let regenerateVideoArtifacts {
                 Button("Regenerate Video Details & Pictures", systemImage: "photo.on.rectangle.angled") {

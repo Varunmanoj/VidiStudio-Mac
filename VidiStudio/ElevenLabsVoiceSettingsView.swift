@@ -11,21 +11,21 @@ struct ElevenLabsVoiceSettingsView: View {
     @State private var keyTask: Task<Void,Never>?
     @FocusState private var focus: String?
     @Environment(\.openURL) private var openURL
-    private var preferences: ElevenLabsSpeechSettings { studio.settings.elevenlabsSpeech ?? ElevenLabsSpeechSettings() }
+    private var preferences: ElevenLabsSpeechSettings { studio.voiceSettings.elevenlabsSpeech ?? ElevenLabsSpeechSettings() }
     private var selectedModel: ElevenLabsModel? { browser.models.first { $0.id==preferences.model } }
     private var query: String { [browser.source,browser.search,browser.sort,preferences.language,key,browser.filters.sorted { $0.key<$1.key }.map { $0.key+"="+$0.value }.joined(separator:"|")].joined(separator:"|") }
     private func setting<T>(_ path: WritableKeyPath<ElevenLabsSpeechSettings,T>) -> Binding<T> {
-        Binding(get:{ preferences[keyPath:path] },set:{ value in browser.stop();var p=preferences;p[keyPath:path]=value;studio.settings.elevenlabsSpeech=p })
+        Binding(get:{ preferences[keyPath:path] },set:{ value in browser.stop();var p=preferences;p[keyPath:path]=value;studio.voiceSettings.elevenlabsSpeech=p })
     }
     private func selectModel(_ id: String) {
         var p=preferences;p.model=id;p.controls=browser.models.first { $0.id==id }?.controls.filter { $0 != "cloneStrength" } ?? []
         if p.language != "auto", !(browser.models.first { $0.id==id }?.languages.contains { $0.id==p.language } ?? false) { p.language="auto" }
-        studio.settings.elevenlabsSpeech=p;browser.stop()
+        studio.voiceSettings.elevenlabsSpeech=p;browser.stop()
     }
     private func selectVoice(_ voice: ElevenLabsVoice) {
         var p=preferences;p.voice=voice.id;p.voiceName=voice.name;p.originalVoice=voice.original
         p.controls=selectedModel?.controls.filter { $0 != "cloneStrength" || (voice.category=="professional" && voice.tuning[p.model]=="fine_tuned") } ?? []
-        studio.settings.elevenlabsSpeech=p;browser.stop()
+        studio.voiceSettings.elevenlabsSpeech=p;browser.stop()
     }
     private func refresh() async {
         await browser.refresh(key:key)
@@ -111,8 +111,34 @@ struct ElevenLabsVoiceSettingsView: View {
         Section {
             adjustments
             SpeechChoice(title:"Audio quality",id:"elevenlabs-format",value:setting(\.format),options:browser.formats.map { ($0.id,$0.name) })
-            action("Restore Voice Defaults","elevenlabs-controls-reset", icon: "arrow.uturn.backward") {
-                var p=ElevenLabsSpeechSettings();p.model=preferences.model;p.voice=preferences.voice;p.voiceName=preferences.voiceName;p.language=preferences.language;p.controls=preferences.controls;studio.settings.elevenlabsSpeech=p
+            HStack {
+                let voice = browser.voices.first { $0.id == preferences.voice && $0.hasDemo }
+                let active = voice.map { browser.playing == $0.id || browser.preparing == $0.id } ?? false
+                Button(active ? "Stop Sample" : "Play Sample", systemImage: active ? "stop.circle" : "play.circle") {
+                    if active { browser.stop() }
+                    else if let voice { browser.play(voice, key: key, model: preferences.model, language: preferences.language) }
+                }
+                .disabled(voice == nil || (!active && VoiceSampleSession.shared.busy))
+                .contextMenu {
+                    Button("Play Sample", systemImage: "play.circle") {
+                        if let voice { browser.play(voice, key: key, model: preferences.model, language: preferences.language) }
+                    }.disabled(voice == nil || VoiceSampleSession.shared.busy)
+                    Button("Stop Sample", systemImage: "stop.circle") { browser.stop() }.disabled(!active)
+                }
+                NarrationDefaultsButton(id: "elevenlabs-controls-reset") {
+                    browser.stop()
+                    let defaults = ElevenLabsSpeechSettings()
+                    var profile = preferences
+                    profile.stability = defaults.stability
+                    profile.stabilityMode = defaults.stabilityMode
+                    profile.similarity = defaults.similarity
+                    profile.style = defaults.style
+                    profile.speed = defaults.speed
+                    profile.cloneStrength = defaults.cloneStrength
+                    profile.speakerBoost = defaults.speakerBoost
+                    profile.format = defaults.format
+                    studio.voiceSettings.elevenlabsSpeech = profile
+                }
             }
         } header: { Text("Voice Controls").accessibilityHeading(.h2) }
         }

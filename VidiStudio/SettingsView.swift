@@ -200,17 +200,21 @@ struct SettingsView: View {
         )
     }
 
+    private func settingsSectionLabel(_ item: String) -> some View {
+        Label {
+            Text(item == "Gemini" ? "AI" : item)
+        } icon: {
+            Image(systemName: sectionIcons[item] ?? "gearshape")
+                .frame(width: 20, height: 20)
+                .accessibilityHidden(true)
+        }
+        .labelStyle(.titleAndIcon)
+    }
+
     var body: some View {
         NavigationSplitView {
             List(sections, id: \.self, selection: sidebarSelection) { item in
-                Label {
-                    Text(item == "Gemini" ? "AI" : item)
-                } icon: {
-                    Image(systemName: sectionIcons[item] ?? "gearshape")
-                        .frame(width: 20, height: 20)
-                        .accessibilityHidden(true)
-                }
-                    .labelStyle(.titleAndIcon)
+                settingsSectionLabel(item)
                     .padding(.vertical, 2)
                     .help(item == "Gemini" ? "AI" : item)
                     .tag(item)
@@ -221,7 +225,11 @@ struct SettingsView: View {
                 .navigationSplitViewColumnWidth(min: 210, ideal: 240, max: 300)
         } detail: {
         Form {
-            Text(section == "Gemini" ? "AI" : section).font(.title2.bold()).accessibilityAddTraits(.isHeader).accessibilityHeading(.h1)
+            settingsSectionLabel(section)
+                .font(.title2.bold())
+                .accessibilityAddTraits(.isHeader)
+                .accessibilityHeading(.h1)
+                .accessibilityIdentifier("settings-page-title")
             if studio.aiServiceIssue != nil && (section != "Gemini" || studio.settings.aiProvider != "vertex") {
                 AIServiceIssueBanner(studio: studio)
             }
@@ -231,13 +239,38 @@ struct SettingsView: View {
             if section == "Projects" {
                 if settingsProjects.isEmpty {
                     Section {
-                        ContentUnavailableView("No Open Projects", systemImage: "rectangle.stack", description: Text("Open a project to manage its project-specific playback settings."))
+                        VStack(spacing: 10) {
+                            Image(systemName: "rectangle.stack")
+                                .font(.system(size: 36))
+                                .foregroundStyle(.tertiary)
+                                .accessibilityHidden(true)
+                            Text("No Open Projects")
+                                .font(.headline)
+                                .accessibilityIdentifier("settings-no-open-projects-title")
+                            Text("Open a project to manage its project-specific settings.")
+                                .foregroundStyle(.primary.opacity(0.78))
+                                .accessibilityIdentifier("settings-no-open-projects-message")
+                            Menu("Open Project…", systemImage: "folder") {
+                                listedProjectOptions
+                            }
+                            .contextMenu { listedProjectOptions }
+                            .disabled(studio.busy)
+                            .accessibilityIdentifier("settings-open-listed-project")
+                        }
+                        .multilineTextAlignment(.center)
+                        .padding(.vertical, 24)
+                        .frame(maxWidth: .infinity, alignment: .center)
+                        .accessibilityElement(children: .contain)
+                        .accessibilityIdentifier("settings-no-open-projects-card")
                     } header: { Text("Open projects").accessibilityAddTraits(.isHeader).accessibilityHeading(.h2) }
                 } else {
                     Section {
                         Picker("Project settings for", selection: $selectedSettingsProjectID) {
-                            ForEach(settingsProjects) { Text($0.name).tag($0.id) }
+                            ForEach(settingsProjects) { project in
+                                Text(project.name).accessibilityLabel(project.accessibleProjectName).tag(project.id)
+                            }
                         }
+                        .accessibilityIdentifier("settings-project-choice")
                     } header: { Text("Project").accessibilityAddTraits(.isHeader).accessibilityHeading(.h2) }
                     if let project = settingsProjects.first(where: { $0.id == selectedSettingsProjectID }) ?? settingsProjects.first {
                         Section {
@@ -255,26 +288,41 @@ struct SettingsView: View {
             if section == "Gemini" { GeminiAPISettingsView(studio: studio) }
             if section == "Narration" {
                 Section {
-                    Picker("Speech engine", selection: $studio.settings.ttsMode) {
+                    ProviderChoice(title: "Video source", id: "narration-source", value: $studio.voiceSettingsSource,
+                                   options: [("local", "Local video"), ("youtube", "YouTube video")], icon: "film")
+                    let speechEngine = Binding<String>(get: { studio.voiceSettings.ttsMode }, set: { engine in
+                        guard studio.canSelectNarrationEngine(engine),
+                              engine != studio.voiceSettings.ttsMode else { return }
+                        studio.voiceSettings.ttsMode = engine
+                        ConnectivityService.shared.warnVoiceSelection(studio.voiceSettings.narrationService)
+                    })
+                    Picker("Speech engine", selection: speechEngine) {
                         Label("Apple Voices", systemImage: "speaker.wave.2").tag("system")
                         Label("Piper Voices", systemImage: "waveform.circle").tag("piper")
-                        Label("Gemini Voices", systemImage: "sparkles").tag("gemini")
+                        Label("Gemini Voices", systemImage: "sparkle").tag("gemini")
+                            .selectionDisabled(!studio.canSelectNarrationEngine("gemini"))
+                        Label("OpenAI Voices", systemImage: "circle.circle").tag("openai")
+                            .selectionDisabled(!studio.canSelectNarrationEngine("openai"))
                         Label("Sarvam Voices", systemImage: "waveform").tag("sarvam")
+                            .selectionDisabled(!studio.canSelectNarrationEngine("sarvam"))
                         Label("ElevenLabs Voices", systemImage:"waveform").tag("elevenlabs")
+                            .selectionDisabled(!studio.canSelectNarrationEngine("elevenlabs"))
                     }
+                    .accessibilityIdentifier("narration-engine")
                     .contextMenu {
                         ForEach([("system", "Apple Voices", "speaker.wave.2"),
-                                 ("piper", "Piper Voices", "waveform.circle"), ("gemini", "Gemini Voices", "sparkles"),
-                                 ("sarvam", "Sarvam Voices", "waveform"), ("elevenlabs", "ElevenLabs Voices", "waveform")], id: \.0) { option in
-                            Toggle(option.1, systemImage: option.2, isOn: Binding(get: { studio.settings.ttsMode == option.0 },
-                                set: { if $0 { studio.settings.ttsMode = option.0 } }))
+                                 ("piper", "Piper Voices", "waveform.circle"), ("gemini", "Gemini Voices", "sparkle"),
+                                 ("openai", "OpenAI Voices", "circle.circle"), ("sarvam", "Sarvam Voices", "waveform"), ("elevenlabs", "ElevenLabs Voices", "waveform")], id: \.0) { option in
+                            Toggle(option.1, systemImage: option.2, isOn: Binding(get: { studio.voiceSettings.ttsMode == option.0 },
+                                set: { if $0 { speechEngine.wrappedValue = option.0 } }))
+                            .disabled(!studio.canSelectNarrationEngine(option.0))
                         }
                     }
-                    Picker("Narration during playback", selection: $studio.settings.narrationPlayback) {
+                    Picker("Narration during playback", selection: $studio.voiceSettings.narrationPlayback) {
                         Label("Play synthesized narration", systemImage: "play.circle").tag("generated")
                         Label("Preview segment text with the selected voice", systemImage: "text.bubble").tag("device")
                     }
-                    .disabled(studio.settings.usesCloudNarration)
+                    .disabled(studio.voiceSettings.usesCloudNarration)
                     SettingsSoundRow(title: "Sound when narration is off", resource: "Boink3",
                         identifier: "narration-off-sound", menuIdentifier: "narration-off-sound-menu",
                         enabled: $studio.settings.soundWhenNarrationOff, preview: soundPreview)
@@ -294,43 +342,28 @@ struct SettingsView: View {
                         identifier: "timing-validation-sound", menuIdentifier: "timing-validation-sound-menu",
                         enabled: $studio.settings.soundWhenTimingInvalid, preview: soundPreview)
                 } header: { Text("Narration").accessibilityAddTraits(.isHeader).accessibilityHeading(.h2) }
-                if studio.settings.ttsMode == "sarvam" { SarvamVoiceSettingsView(studio: studio) }
-                if studio.settings.ttsMode == "elevenlabs" { ElevenLabsVoiceSettingsView(studio:studio) }
-                if studio.settings.ttsMode == "gemini" {
+                if studio.voiceSettings.ttsMode == "openai" { OpenAIVoiceSettings(studio: studio) }
+                if studio.voiceSettings.ttsMode == "sarvam" { SarvamVoiceSettingsView(studio: studio) }
+                if studio.voiceSettings.ttsMode == "elevenlabs" { ElevenLabsVoiceSettingsView(studio:studio) }
+                if studio.voiceSettings.ttsMode == "gemini" {
                     GeminiVoiceBrowser(studio: studio)
                 }
-                if studio.settings.usesCloudNarration { SummaryVoiceSettingsView(settings: $studio.settings) }
-                if studio.settings.ttsMode == "piper" {
+                if studio.voiceSettings.usesCloudNarration { SummaryVoiceSettingsView(settings: $studio.voiceSettings) }
+                if studio.voiceSettings.ttsMode == "piper" {
                     Section {
-                        speechSlider("Speech rate", value: $studio.settings.systemSpeechRate, range: 0.5...2.0)
-                        speechSlider("Pitch", value: $studio.settings.systemSpeechPitch, range: 0.5...2.0)
-                        speechSlider("Speech volume", value: $studio.settings.systemSpeechVolume, range: 0...1.0)
-                        Button("Restore Defaults", systemImage: "arrow.counterclockwise") {
-                            studio.settings.restoreSystemSpeechDefaults()
-                        }
-                        .accessibilityHint("Restores speech rate, pitch, and volume to their original values")
-                        .contextMenu {
-                            Button("Restore Defaults") { studio.settings.restoreSystemSpeechDefaults() }
-                                .accessibilityIdentifier("restore-speech-defaults-menu")
-                        }
+                        speechSlider("Speech rate", value: $studio.voiceSettings.systemSpeechRate, range: 0.5...2.0)
+                        speechSlider("Pitch", value: $studio.voiceSettings.systemSpeechPitch, range: 0.5...2.0)
+                        speechSlider("Speech volume", value: $studio.voiceSettings.systemSpeechVolume, range: 0...1.0)
                     } header: { Text("Voice controls").accessibilityAddTraits(.isHeader).accessibilityHeading(.h2) }
-                    PiperVoiceSettingsView(settings: $studio.settings)
+                    PiperVoiceSettingsView(settings: $studio.voiceSettings)
                 }
-                if studio.settings.ttsMode == "system" {
+                if studio.voiceSettings.ttsMode == "system" {
                     Section {
-                        speechSlider("Speech rate", value: $studio.settings.systemSpeechRate, range: 0.5...2.0)
-                        speechSlider("Pitch", value: $studio.settings.systemSpeechPitch, range: 0.5...2.0)
-                        speechSlider("Speech volume", value: $studio.settings.systemSpeechVolume, range: 0...1.0)
-                        Button("Restore Defaults", systemImage: "arrow.counterclockwise") {
-                            studio.settings.restoreSystemSpeechDefaults()
-                        }
-                        .accessibilityHint("Restores speech rate, pitch, and volume to their original values")
-                        .contextMenu {
-                            Button("Restore Defaults") { studio.settings.restoreSystemSpeechDefaults() }
-                                .accessibilityIdentifier("restore-speech-defaults-menu")
-                        }
+                        speechSlider("Speech rate", value: $studio.voiceSettings.systemSpeechRate, range: 0.5...2.0)
+                        speechSlider("Pitch", value: $studio.voiceSettings.systemSpeechPitch, range: 0.5...2.0)
+                        speechSlider("Speech volume", value: $studio.voiceSettings.systemSpeechVolume, range: 0...1.0)
                     } header: { Text("Voice controls").accessibilityAddTraits(.isHeader).accessibilityHeading(.h2) }
-                    SystemVoiceBrowser(settings: $studio.settings)
+                    SystemVoiceBrowser(settings: $studio.voiceSettings)
                 }
 
             }
@@ -444,18 +477,17 @@ struct SettingsView: View {
         .onChange(of: studio.settingsSection) { _, updated in
             if !canOpenSection(updated) { studio.settingsSection = "Appearance" }
         }
-        .onChange(of: ConnectivityService.shared.state(studio.settings.narrationService ?? .gemini)) { _, _ in
-            ConnectivityService.shared.warnVoiceSelection(studio.settings.narrationService)
+        .onChange(of: ConnectivityService.shared.state(studio.voiceSettings.narrationService ?? .gemini)) { _, state in
+            ConnectivityService.shared.noteVoiceConnection(studio.voiceSettings.narrationService, state: state)
         }
-        .onChange(of: studio.settings.ttsMode) { _, mode in
-            ConnectivityService.shared.warnVoiceSelection(studio.settings.narrationService)
+        .onChange(of: studio.voiceSettings.ttsMode) { _, mode in
             guard mode == "piper" else { return }
             let manager = PiperVoiceManager.shared
             manager.refresh()
-            if studio.settings.piperVoice.isEmpty,
+            if studio.voiceSettings.piperVoice.isEmpty,
                !manager.downloadedVoices.isEmpty,
                let first = manager.downloadedVoices.first {
-                studio.settings.piperVoice = first.id
+                studio.voiceSettings.piperVoice = first.id
             }
         }
         .onAppear {
@@ -487,6 +519,27 @@ struct SettingsView: View {
             finderExtensionEnabled = FIFinderSyncController.isExtensionEnabled
         }
         .preferredColorScheme(studio.settings.theme == "dark" ? .dark : studio.settings.theme == "light" ? .light : nil)
+    }
+
+    @ViewBuilder
+    private var listedProjectOptions: some View {
+        let projects = ProjectListSort.name.sorted(studio.listedProjects, lastOpened: [:])
+        if projects.isEmpty {
+            Button("Show All Projects", systemImage: "rectangle.stack") {
+                guard settingsProjects.isEmpty, !studio.busy else { return }
+                openWindow(id: "studio")
+            }
+        } else {
+            ForEach(projects) { project in
+                Button(project.name, systemImage: project.sourceIconName) {
+                    guard settingsProjects.isEmpty,
+                          let opened = studio.prepareProjectForEditor(project, fromGallery: true) else { return }
+                    openWindow(id: "project-editor", value: ProjectEditorWindowValue.preferredWindow(
+                        opened.id, isPrivate: opened.requiresLocalYouTubePlayback))
+                }
+                .accessibilityLabel(project.accessibleProjectName)
+            }
+        }
     }
 
     @ViewBuilder
@@ -596,14 +649,14 @@ struct SettingsView: View {
         Section {
             Toggle("Developer mode", isOn: developerMode)
                 .accessibilityIdentifier("settings-developer-mode")
-                .accessibilityHint(studio.settings.hasPersonalGeminiKey
+                .accessibilityHint((studio.settings.hasPersonalGeminiKey || studio.openAIReady)
                     ? "Shows project configuration controls, Developer prompts, and advanced tool paths"
-                    : "Requires a personal Gemini API key")
+                    : "Requires an AI provider key")
                 .contextMenu {
                     Toggle(isOn: developerMode) { Label("Developer mode", systemImage: "hammer") }
-                        .disabled(!studio.settings.hasPersonalGeminiKey)
+                        .disabled(!(studio.settings.hasPersonalGeminiKey || studio.openAIReady))
                 }
-                .disabled(!studio.settings.hasPersonalGeminiKey)
+                .disabled(!(studio.settings.hasPersonalGeminiKey || studio.openAIReady))
         } header: {
             Text("Advanced").accessibilityAddTraits(.isHeader).accessibilityHeading(.h2)
         } footer: {
@@ -613,7 +666,7 @@ struct SettingsView: View {
     private var developerMode: Binding<Bool> {
         Binding(
             get: { studio.settings.developerModeEnabled },
-            set: { studio.settings.developerMode = $0 && studio.settings.hasPersonalGeminiKey }
+            set: { studio.settings.developerMode = $0 && (studio.settings.hasPersonalGeminiKey || studio.openAIReady) }
         )
     }
 
@@ -655,19 +708,38 @@ struct SettingsView: View {
         )
     }
 
-    private func speechSlider(_ title: String, value: Binding<Double>, range: ClosedRange<Double>) -> some View {
-        LabeledContent(title) {
-            HStack {
-                Slider(value: value, in: range, step: 0.05)
-                    .frame(minWidth: 100, idealWidth: 220, maxWidth: 280)
-                    .accessibilityLabel(title)
-                    .accessibilityValue(value.wrappedValue.formatted(.percent.precision(.fractionLength(0))))
-                Text(value.wrappedValue, format: .percent.precision(.fractionLength(0)))
-                    .foregroundStyle(.secondary)
-                    .monospacedDigit()
-                    .frame(width: 48, alignment: .trailing)
-            }
+}
+
+// Use the same slider and percentage layout for local and OpenAI voice controls.
+func speechSlider(_ title: String, value: Binding<Double>, range: ClosedRange<Double>,
+                  step: Double = 0.05, id: String? = nil) -> some View {
+    LabeledContent(title) {
+        HStack {
+            Slider(value: value, in: range, step: step)
+                .frame(minWidth: 100, idealWidth: 220, maxWidth: 280)
+                .accessibilityLabel(title)
+                .accessibilityValue(value.wrappedValue.formatted(.percent.precision(.fractionLength(0))))
+                .accessibilityIdentifier(id ?? title)
+            Text(value.wrappedValue, format: .percent.precision(.fractionLength(0)))
+                .foregroundStyle(.secondary)
+                .monospacedDigit()
+                .frame(width: 48, alignment: .trailing)
+                .accessibilityHidden(true)
         }
+    }
+}
+
+struct NarrationDefaultsButton: View {
+    let id: String
+    let action: () -> Void
+
+    var body: some View {
+        Button("Restore Defaults", systemImage: "arrow.counterclockwise", action: action)
+            .accessibilityIdentifier(id)
+            .contextMenu {
+                Button("Restore Defaults", systemImage: "arrow.counterclockwise", action: action)
+                    .accessibilityIdentifier(id + "-menu")
+            }
     }
 }
 

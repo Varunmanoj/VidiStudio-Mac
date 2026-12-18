@@ -6,7 +6,6 @@ private struct GeminiModelRow: Identifiable {
 }
 
 private enum GeminiModelGroup: Int, CaseIterable, Identifiable {
-    case latest
     case flash
     case flashLite
     case pro
@@ -19,7 +18,6 @@ private enum GeminiModelGroup: Int, CaseIterable, Identifiable {
 
     var title: String {
         switch self {
-        case .latest: "Latest"
         case .flash: "Flash"
         case .flashLite: "Flash-Lite"
         case .pro: "Pro"
@@ -63,6 +61,11 @@ struct VertexModelPolicy: Decodable {
     let preferred: [String: [String]]
     let expressModels: [String]
 
+    // Keep rolling aliases out of new selections. Never rewrite an existing result.
+    static func isRollingAlias(_ id: String) -> Bool {
+        id.lowercased().split(separator: "/").last?.split(separator: "-").contains("latest") == true
+    }
+
     static let bundled: VertexModelPolicy? = {
         struct Defaults: Decodable { let vertexModelPolicy: VertexModelPolicy }
         guard let url = Bundle.main.resourceURL?.appendingPathComponent("Engine/_internal/ai-defaults.json"),
@@ -100,7 +103,7 @@ struct GeminiAPISettingsView: View {
 
     private var keyStatusLabel: String {
         guard hasApiKey else { return "No API Key Entered" }
-        if studio.busy { return "Checking API key…" }
+        if studio.busy || studio.refreshingGeminiCatalog { return "Checking API key…" }
         if let failure = studio.apiKeyCheckFailureMessage { return "API Key Check Incomplete. " + failure }
         if studio.apiKeyVerified == true { return "API Key Verified. " + (studio.apiKeyVerificationMessage ?? "") }
         if studio.apiKeyVerified == false { return "Invalid API Key. " + (studio.apiKeyVerificationMessage ?? "Google rejected this key.") }
@@ -127,7 +130,7 @@ struct GeminiAPISettingsView: View {
     }
 
     var body: some View {
-        outputLanguageSections
+        OpenAISettingsSections(studio: studio)
         developerSettings
     }
 
@@ -151,6 +154,8 @@ struct GeminiAPISettingsView: View {
                     }
                     .onAppear { apiKey = studio.settings.apiKey }
                     .onChange(of: apiKey) { _, newValue in
+                        // Populating the field from Keychain is not an edit.
+                        guard newValue != studio.settings.apiKey else { return }
                         studio.setDeveloperApiKey(newValue)
                         keyDebounceTask?.cancel()
                         let trimmed = newValue.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -167,9 +172,7 @@ struct GeminiAPISettingsView: View {
                         }
                     }
 
-                Image(systemName: keyStatusSymbol)
-                    .foregroundStyle(keyStatusColor)
-                    .help(keyStatusLabel).accessibilityLabel(keyStatusLabel)
+                APIKeyStatusIcon(symbol: keyStatusSymbol, color: keyStatusColor, label: keyStatusLabel)
                     .accessibilityIdentifier("gemini-key-status")
 
                 if hasApiKey {
@@ -203,7 +206,7 @@ struct GeminiAPISettingsView: View {
             if hasApiKey, let failure = studio.apiKeyCheckFailureMessage {
                 Text(failure).font(.caption).foregroundStyle(.secondary)
             }
-        } header: { Text("Connect to Gemini").accessibilityAddTraits(.isHeader).accessibilityHeading(.h2) }
+        } header: { Label("Connect to Gemini", systemImage: "sparkle").accessibilityAddTraits(.isHeader).accessibilityHeading(.h2) }
         .onChange(of: studio.apiKeyVerificationMessage) { _, result in
             if let result {
                 NSAccessibility.post(element: NSApp as Any, notification: .announcementRequested,
@@ -214,11 +217,6 @@ struct GeminiAPISettingsView: View {
             if let result {
                 NSAccessibility.post(element: NSApp as Any, notification: .announcementRequested,
                     userInfo: [.announcement: "API Key Check Incomplete. " + result, .priority: NSAccessibilityPriorityLevel.medium.rawValue])
-            }
-        }
-        .onAppear {
-            if hasApiKey && studio.apiKeyVerified == nil && !studio.busy && ConnectivityService.shared.available(.gemini) {
-                studio.checkGeminiApiKey()
             }
         }
 
@@ -284,35 +282,54 @@ struct GeminiAPISettingsView: View {
                     modelPicker(row)
                 }
             } header: {
-                Text(group.title).accessibilityAddTraits(.isHeader).accessibilityHeading(.h2)
+                Label("Gemini · " + group.title, systemImage: "sparkle").accessibilityAddTraits(.isHeader).accessibilityHeading(.h2)
             }
         }
         Section {
             DisclosureGroup("Advanced", isExpanded: $advancedExpanded) {
+                LabeledContent("API version", value: studio.settings.apiVersion)
+                    .accessibilityIdentifier("gemini-api-version")
                 Picker("Video processing", selection: $studio.settings.videoProcessing) {
                     Text("Agentic").tag("agentic")
                     Text("Static").tag("static")
                 }
                 .pickerStyle(.menu)
+                .contextMenu {
+                    choiceMenu($studio.settings.videoProcessing, options: [("agentic", "Agentic"), ("static", "Static")])
+                }
+                .disabled(!studio.verifiedGeminiKey)
+                .accessibilityIdentifier("gemini-video-processing")
                 .accessibilityHint("Choose Static for fixed video sampling or Agentic for model-directed video analysis.")
+                latestModelsAction
+                    .accessibilityIdentifier("gemini-use-latest")
+                    .contextMenu { latestModelsAction }
             }
         }
     }
 
-    @ViewBuilder
-    private var outputLanguageSections: some View {
-        Section {
-            OutputLanguagePicker(title: "Default Language for New Projects", selection: Binding(get: {
-                if let value = studio.settings.defaultOutputLanguage { return value }
-                let values = Set(["transcript", "summary", "audio_descriptions"].map { studio.settings.outputLanguages[$0] ?? "auto" })
-                return values.count == 1 ? values.first! : "auto"
-            }, set: { studio.settings.defaultOutputLanguage = $0 }))
-        } header: { Text("Language").accessibilityAddTraits(.isHeader).accessibilityHeading(.h2) }
+    private var canSelectLatest: Bool {
+        studio.canChooseDeveloperModels && studio.availableGeminiModels.contains { !VertexModelPolicy.isRollingAlias($0.name) }
+    }
+
+    private var latestModelsAction: some View {
+        Button("Use latest available models", systemImage: "arrow.clockwise") {
+            guard canSelectLatest else { return }
+            // Like the Windows button, this is an explicit edit, never part of a catalog refresh.
+            var models = studio.settings.models
+            for group in VertexModelPolicy.bundled?.projectModelGroups ?? [] where !group.signInOnly {
+                for row in group.rows {
+                    let choices = studio.geminiModels(for: row.stage).map(\.name)
+                    if let latest = GeminiModelVersion.latest(choices) { models[row.id] = latest }
+                }
+            }
+            studio.settings.models = models
+        }
+        .disabled(!canSelectLatest)
     }
 
     private func modelBinding(_ row: VertexModelPolicy.ProjectModelRow) -> Binding<String> {
         Binding(
-            get: { studio.settings.models[row.id] ?? "" },
+            get: { studio.settings.models[row.id] ?? studio.settings.models[row.fallback ?? row.stage] ?? "" },
             set: { value in
                 guard studio.canChooseDeveloperModels, studio.geminiModels(for: row.stage).contains(where: { $0.name == value }) else { return }
                 studio.settings.models[row.id] = value
@@ -323,7 +340,11 @@ struct GeminiAPISettingsView: View {
     private func modelPicker(_ row: VertexModelPolicy.ProjectModelRow) -> some View {
         let selection = modelBinding(row)
         let groups = modelGroups(for: row.stage)
+        let current = selection.wrappedValue
+        let valid = groups.contains { group in group.options.contains { $0.name == current } }
+        let needsChoice = current.isEmpty || VertexModelPolicy.isRollingAlias(current)
         return Picker(row.label, selection: selection) {
+            if !valid { Text(needsChoice ? "Choose a model" : "Replace " + AIModelDisplay.name(current)).tag(current).disabled(true) }
             ForEach(groups) { modelGroup in
                 modelOptionsSection(modelGroup.group.title, options: modelGroup.options)
             }
@@ -331,7 +352,7 @@ struct GeminiAPISettingsView: View {
         .contextMenu {
             ForEach(groups) { group in
                 Section(group.group.title) {
-                    choiceMenu(selection, options: group.options.map { ($0.name, modelDisplayName($0.name)) })
+                    choiceMenu(selection, options: group.options.map { ($0.name, AIModelDisplay.name($0.name)) })
                 }
             }
         }
@@ -340,10 +361,10 @@ struct GeminiAPISettingsView: View {
         .accessibilityHint("Choose from models available to your Gemini account.")
     }
 
-    private func modelOptionsSection(_ title: String, options: [GeminiModelOption], exactIDs: Bool = false) -> some View {
+    private func modelOptionsSection(_ title: String, options: [GeminiModelOption]) -> some View {
         Section {
             ForEach(options) { option in
-                Text(exactIDs ? option.name : modelDisplayName(option.name)).tag(option.name)
+                Text(AIModelDisplay.name(option.name)).tag(option.name)
             }
         } header: { Text(title).accessibilityAddTraits(.isHeader).accessibilityHeading(.h2) }
     }
@@ -358,7 +379,7 @@ struct GeminiAPISettingsView: View {
             return GeminiModelMenuGroup(
                 group: group,
                 options: options.sorted {
-                    modelDisplayName($0.name).localizedStandardCompare(modelDisplayName($1.name)) == .orderedAscending
+                    AIModelDisplay.name($0.name).localizedStandardCompare(AIModelDisplay.name($1.name)) == .orderedAscending
                 }
             )
         }
@@ -367,84 +388,11 @@ struct GeminiAPISettingsView: View {
     private func modelGroup(for name: String) -> GeminiModelGroup {
         let normalized = name.lowercased()
         if normalized.range(of: #"^(?:models/)?gemini-4(?:[.-]|$)"#, options: .regularExpression) != nil { return .gemini4 }
-        if normalized.contains("latest") { return .latest }
         if normalized.contains("tts") || normalized.contains("transcribe") { return .speech }
         if normalized.contains("flash-lite") { return .flashLite }
         if normalized.contains("pro") { return .pro }
         if normalized.contains("omni") { return .omni }
         if normalized.contains("flash") { return .flash }
         return .other
-    }
-
-    private func modelDisplayName(_ name: String) -> String {
-        var tokens = name
-            .replacingOccurrences(of: "models/", with: "")
-            .split(separator: "-")
-            .map(String.init)
-
-        if tokens.first?.lowercased() == "gemini" {
-            tokens.removeFirst()
-        }
-
-        var qualifiers: [String] = []
-        if removeToken("latest", from: &tokens) { qualifiers.append("Latest") }
-        if removeToken("preview", from: &tokens) { qualifiers.append("Preview") }
-        if removeToken("experimental", from: &tokens) || removeToken("exp", from: &tokens) {
-            qualifiers.append("Experimental")
-        }
-        if removeSequence(["custom", "tools"], from: &tokens) {
-            qualifiers.append("Custom Tools")
-        }
-
-        var components: [String] = []
-        var index = 0
-        while index < tokens.count {
-            let token = tokens[index].lowercased()
-            if token == "flash", index + 1 < tokens.count, tokens[index + 1].lowercased() == "lite" {
-                components.append("Flash-Lite")
-                index += 2
-                continue
-            }
-            components.append(formattedModelToken(tokens[index]))
-            index += 1
-        }
-
-        let modelName = (["Gemini"] + components).joined(separator: " ")
-        guard !qualifiers.isEmpty else { return modelName }
-        return "\(modelName) — \(qualifiers.joined(separator: ", "))"
-    }
-
-    private func formattedModelToken(_ token: String) -> String {
-        switch token.lowercased() {
-        case "tts": "TTS"
-        case "pro": "Pro"
-        case "flash": "Flash"
-        case "lite": "Lite"
-        case "omni": "Omni"
-        case "transcribe": "Transcribe"
-        case "image": "Image"
-        case "live": "Live"
-        default: token.first?.isNumber == true ? token : token.capitalized
-        }
-    }
-
-    private func removeToken(_ token: String, from tokens: inout [String]) -> Bool {
-        guard let index = tokens.firstIndex(where: { $0.caseInsensitiveCompare(token) == .orderedSame }) else {
-            return false
-        }
-        tokens.remove(at: index)
-        return true
-    }
-
-    private func removeSequence(_ sequence: [String], from tokens: inout [String]) -> Bool {
-        guard sequence.count <= tokens.count else { return false }
-        for start in 0...(tokens.count - sequence.count) {
-            let candidate = tokens[start..<(start + sequence.count)].map { $0.lowercased() }
-            if candidate == sequence {
-                tokens.removeSubrange(start..<(start + sequence.count))
-                return true
-            }
-        }
-        return false
     }
 }
