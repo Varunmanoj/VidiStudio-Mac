@@ -275,12 +275,12 @@ final class EditorShortcutActions {
         case "generate-ad-cues", "import-descriptions", "delete-descriptions": return activeSection == "descriptions"
         case "synthesize-tts", "synthesize-changed", "review-narration-issues", "review-narration-voices", "delete-narration":
             return ["descriptions", "ad-overview", "ad-transcript"].contains(activeSection)
-        case "import-ad-audio", "narration", "caption-ad-transcript":
+        case "import-ad-audio", "narration":
             return ["descriptions", "ad-transcript"].contains(activeSection)
         case "add", "reanalyze-selection", "undo", "redo": return ["transcript", "descriptions"].contains(activeSection)
         case "segment-select-all", "segment-deselect-all", "segment-edit-selected", "segment-delete-selected", "follow",
              "filter-segments", "clear-segment-filter", "sort-segments", "clear-segment-sort", "sort-start", "sort-duration-asc", "sort-duration-desc", "sort-origin",
-             "caption-cycle", "caption-off", "caption-transcript":
+             "caption-cycle", "caption-off", "caption-transcript", "caption-ad-transcript":
             return ["transcript", "descriptions", "ad-transcript"].contains(activeSection)
         case "copy-to", "segment-edit-mode": return ["transcript", "summary", "descriptions", "ad-transcript"].contains(activeSection)
         case "delete-current": return ["transcript", "summary", "descriptions"].contains(activeSection)
@@ -775,6 +775,16 @@ struct StudioCommands: Commands {
                 }
                 .keyboardShortcut("v", modifiers: [.command, .shift])
                 .disabled(editor?.canRun("preview") != true)
+                if editor?.activeSection == "transcript", editor?.captionControlsAvailable == true {
+                    Menu("Transcript Overlay: \(captionModeTitle)", systemImage: captionModeIcon) {
+                        shortcutEntries(StudioShortcut.editor.filter { $0.id == "caption-cycle" })
+                        Divider()
+                        captionShortcutEntry("caption-off", mode: "off")
+                        captionShortcutEntry("caption-transcript", mode: "transcript")
+                        captionShortcutEntry("caption-ad-transcript", mode: "ad-transcript")
+                    }
+                    .disabled(editor?.playerUnavailable == true)
+                }
                 if editor?.youtubeProject == true || editor?.resultProject?.analysisCopy != nil {
                     Menu("Video Player", systemImage: "play.rectangle") {
                         AnalysisCopyMenuItems(actions: editor)
@@ -1251,10 +1261,12 @@ struct StudioCommands: Commands {
     }
     @ViewBuilder private func captionShortcutEntry(_ id: String, mode: String) -> some View {
         if editor?.isCommandVisible(id) == true, let shortcut = StudioShortcut.editor.first(where: { $0.id == id }) {
-            Button(shortcut.title, systemImage: editor?.captionDisplayMode == mode ? "checkmark" : shortcut.icon) {
+            let selected = editor?.captionDisplayMode == mode
+            Button(shortcut.title, systemImage: selected ? "checkmark" : shortcut.icon) {
                 editor?.run(shortcut.id)
             }
             .keyboardShortcut(shortcut.key, modifiers: shortcut.modifiers)
+            .accessibilityAddTraits(selected ? .isSelected : [])
             .disabled(editor?.canRun(shortcut.id) != true)
         }
     }

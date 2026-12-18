@@ -174,7 +174,9 @@ try png.write(to: file)
 let rows: [[String: Any]] = items.compactMap { item in
     let rect = frame(item)
     guard rect.height > 0, !title(item).isEmpty else { return nil }
-    return ["title": title(item), "y": rect.midY-bounds.minY, "height":rect.height]
+    return ["title": title(item), "y": rect.midY-bounds.minY, "height":rect.height,
+            "key": attribute(item, "AXMenuItemCmdChar") as? String ?? "",
+            "modifiers": attribute(item, "AXMenuItemCmdModifiers") as? Int ?? 0]
 }
 // Keep accurate recognition for the complete rendered title. Use character
 // positions from the fast recognizer for the first word, since the accurate

@@ -1,3 +1,15 @@
+## 2026-12-18 — 1.0.547 Transcript Overlay shortcuts
+
+View and Playback show the same Cycle, Off, Transcript and AD Transcript keyboard shortcuts on the Transcript tab. The installed Mac regression compared the command keys and modifiers from both native submenus. Native key events exercised all four shortcuts and confirmed one mode change per Cycle press. Verified the displayed icons and shortcuts and restored the prior AD Transcript setting.
+
+Installed and launched 1.0.547 (547). Safari, Share and Finder extensions matched the app version and build, retained signing team LLVWNNUV26, and passed registration and signing continuity checks. Spotlight and LaunchServices found one app. Browser extension version remains 1.0.349. All 128 targeted menu and layout tests passed in each checkout. With the bundled Mac engine, 56 compatibility and import tests passed and two live catalogue tests were skipped. Local Mac and Windows Help builds, type checking, shortcut search and export links passed.
+
+## 2026-12-18 — 1.0.546 Transcript Overlay in View
+
+View > Transcript Overlay appears on the Transcript tab after Preview. Off, Transcript, and AD Transcript share their checked state and availability with the toolbar and Playback. Playback retains the three overlay shortcuts. The installed native Mac menu applied each choice under both app appearance settings, displayed the correct checkmark, and omitted the View submenu on the other four editor tabs. Restored the existing overlay and System appearance.
+
+All 128 menu and layout tests passed from each checkout. The Mac bundled engine compatibility and import run passed 56 tests with two live catalogue tests skipped. Installed and launched the signed 1.0.546 (546) build. Safari, Share, and Finder extensions retained team LLVWNNUV26, matched the app version, and passed signing continuity and registration checks. Spotlight and LaunchServices found one app. Browser extension version remains 1.0.349. Both local website guides passed build, type checking, search, and export anchor checks. The guide update is local.
+
 ## 2026-12-18 — 1.0.545 Transcript Overlay colors
 
 The toolbar control and menu icons use the system foreground color for Off, Transcript, and AD Transcript. Installed signed build 545 and verified all three matching native extensions. Checked the running Mac app in Light and Dark Mode with each of the three selections. The text, icons, and checkmarks stayed neutral. Restored System appearance and the existing AD Transcript selection. All 138 targeted layout, menu, and editor UI tests passed. Browser extension version remains 1.0.349.

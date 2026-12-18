@@ -43,18 +43,20 @@ WINDOW_COMMANDS = ["VidiStudio", "Gemini Files", "YouTube Details"]
 
 
 SECTIONS = ["Show Transcript", "Show Summary", "Show Descriptions", "Show AD Transcript", "Show Overview"]
+OVERLAY_COMMANDS = ["Cycle Transcript Overlay", "Turn Transcript Overlay Off", "Show Transcript Overlay", "Show AD Transcript Overlay"]
 TRANSCRIPT = {
     "VidiStudio": GALLERY["VidiStudio"],
     "File": [item for item in GALLERY["File"] if item not in {"Open in New Window", "?Open in YouTube"}],
     "Edit": ["Search Project…", "Clear Search", "Copy and Translate…", "Edit Transcript Segments"],
     "View": ["Editor Sections", "Project Language", "Transcript Saved Results", "Hide Preview",
-             "Full-Screen Video", "Hide Timeline", "Show Thumbnail Images", "Filter Transcript…", "Sort Transcripts…",
+             "Transcript Overlay: Off", "Full-Screen Video", "Hide Timeline", "Show Thumbnail Images", "Filter Transcript…", "Sort Transcripts…",
              "Show Project List", "Hide Inspector", "Project List View", "Project Grid View", "Enter Full Screen"],
     "View/Editor Sections": SECTIONS,
+    "View/Transcript Overlay: Off": OVERLAY_COMMANDS,
     "View/Sort Transcripts…": ["Sort Options…", "Start Time", "Duration — Shortest First", "Duration — Longest First", "Origin"],
     "Playback": ["Show or Hide Preview", "Full-Screen Video", "Play Video", "Rewind 5 Seconds", "Fast Forward 5 Seconds",
                  "Jump to Time…", "Transcript Overlay: Off"],
-    "Playback/Transcript Overlay: Off": ["Cycle Transcript Overlay", "Turn Transcript Overlay Off", "Show Transcript Overlay"],
+    "Playback/Transcript Overlay: Off": OVERLAY_COMMANDS,
     "Project": ["Original Video", "Open Project in Finder", "Language and Saved Results…",
                 "Editor Sections", "Segments", "AI Processing", "Analysis", "Delete Transcript…",
                 "Import", "?Open Project Configuration", "Rename Project…", "Move Project to Bin…"],
@@ -188,6 +190,11 @@ class InstalledMenuTests(unittest.TestCase):
                 self.assertEqual([row["title"] for row in rows.values()], expected)
                 self.assertEqual(menu["menus"], ["Apple", "VidiStudio", "File", "Edit", "View", "Playback", "Project", "Window", "Help"])
                 self.check_icons("Edit", menu, rows, picture)
+                _, view_rows, _ = self.capture("View")
+                self.assertEqual(
+                    any(row["title"].startswith("Transcript Overlay:") for row in view_rows.values()),
+                    section == "Transcript",
+                )
                 for path, commands in SECTION_MENUS.get(section, {}).items():
                     with self.subTest(menu=path):
                         menu, rows, picture = self.capture(path)
@@ -196,6 +203,20 @@ class InstalledMenuTests(unittest.TestCase):
                                    "Regenerate Audio Descriptions…": "Generate Audio Descriptions"}
                         self.assertEqual([aliases.get(r["title"], r["title"]) for r in rows.values()], commands)
                         self.check_icons(path, menu, rows, picture)
+
+    @unittest.skipUnless(os.getenv("VIDISTUDIO_MENU_CONTEXT") == "transcript", "Requires the local editor fixture")
+    def test_transcript_overlay_shortcuts_match_playback(self):
+        subprocess.run([str(self.probe), "--section", "Show Transcript"], check=True, timeout=15)
+        _, rows, _ = self.capture("View")
+        overlay = next(row["title"] for row in rows.values() if row["title"].startswith("Transcript Overlay:"))
+
+        shortcuts = []
+        for menu in ("View", "Playback"):
+            _, rows, _ = self.capture(f"{menu}/{overlay}")
+            self.assertEqual([row["title"] for row in rows.values()], OVERLAY_COMMANDS)
+            shortcuts.append([(row["key"].lower(), row["modifiers"]) for row in rows.values()])
+        self.assertEqual([key for key, _ in shortcuts[0]], ["c", "0", "1", "2"])
+        self.assertEqual(shortcuts[0], shortcuts[1])
 
     def test_open_menus(self):
         context = os.getenv("VIDISTUDIO_MENU_CONTEXT", "gallery")
