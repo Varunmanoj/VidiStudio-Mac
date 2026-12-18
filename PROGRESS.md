@@ -1,3 +1,10 @@
+## 2026-12-18 — Desktop integration 1.0.552 (552)
+
+- Kept the Mac build in sync with the Windows compact editor and Settings fixes. Mac UI and engine sources are unchanged since the live 1.0.551 test below. The shared desktop checks cover the new Windows layout, retained picker and production metadata lookup.
+- The packaged Mac build launched. The app and the Safari, Share and Finder extensions report 1.0.552 (552), with continuing Apple Development team LLVWNNUV26. Registration checks passed and Spotlight and LaunchServices each reported only /Applications/VidiStudio.app. Browser extension 1.0.349 is unchanged.
+- The installed engine suite ran 724 tests with no failures and five skips. Four are opt-in interactive cases and one concerns Windows key selection. The installed cold launch and gallery menu checks passed on this build. The editor section and View / Playback shortcut checks passed on the identical Mac UI code in 1.0.551.
+- Help is updated locally on the website integration branch. No production merge, site deployment, notarization or store publication was performed.
+
 ## 2026-12-18 — OpenAI integration preflight 1.0.551 (551)
 
 - Corrected OpenAI request classification and kept credentials out of errors. The shared narration failure report now includes an all-clips timing failure. Narration still uses the saved text. An OpenAI project can use the original local video above the Gemini copy threshold.

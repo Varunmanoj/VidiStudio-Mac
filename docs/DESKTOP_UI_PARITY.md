@@ -227,3 +227,5 @@ The single-description editor puts the waveform action at the lower left, outsid
 OpenAI narration places Speech rate, Pitch and Speech volume sliders after Voice and before samples, with the same percentages and accessible reading order on both desktops. In Descriptions and AD Transcript, the line below the text provider reports the saved voice and provider or the source-specific voice for generation.
 
 Play Sample and Restore Defaults share a narration action row, including for the independent Summary voice. The pair stays horizontal when both labels fit. The reset updates the active voice controls immediately and preserves the other source’s choices.
+
+Timed text and voice information stay accessible together. The Mac editor reserves space using its divider. In short Windows editors, the segment text comes before the wrapping provider, origin and narration details so the first line stays visible with thumbnails and notices. Taller windows retain the standard order. Both layouts keep the same row announcement and actions. Switching narration profiles retains one labelled Speech engine control and the saved playback choice.

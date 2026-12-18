@@ -20,6 +20,25 @@ class DesktopUILayoutParityTests(unittest.TestCase):
             raise unittest.SkipTest('Paired desktop source checks need both checkouts; native parity remains unverified.')
         cls.source = contract.sources(workspace)
 
+    def test_inspector_refresh_defaults_to_the_real_youtube_service(self):
+        self.mutated('Windows/MainWindow.YouTube.cs', 'YouTubeMetadataClient ?? YouTubeService.Shared',
+                     'YouTubeMetadataClient', 'linked YouTube videos must retain metadata lookup')
+
+    def test_short_editor_keeps_timed_text_visible_and_voice_identifiable(self):
+        for path, marker in (
+            ('Windows/MainWindow.xaml', 'SizeChanged="Segments_SizeChanged"'),
+            ('Windows/MainWindow.xaml', 'AutomationProperties.Name="{Binding ProviderLabel}"'),
+            ('Windows/MainWindow.xaml.cs', 'Grid.SetRow(body, compact ? 0 : 1)'),
+            ('Windows/MainWindow.xaml.cs', 'Grid.SetRow(details, compact ? 1 : 0)'),
+        ):
+            with self.subTest(marker=marker):
+                self.mutated(path, marker, '', 'keep timed text and its provider accessible')
+
+    def test_narration_switch_reuses_one_speech_engine_picker(self):
+        for marker in ('speechEngineGroup.Children.Remove(speechEngineRow)', 'narrationGroup.Children.Add(speechEngineRow)'):
+            with self.subTest(marker=marker):
+                self.mutated('Windows/Views/SettingsDialog.cs', marker, '', 'retain one labelled speech engine picker')
+
     def test_editor_synthesizes_the_saved_cue_even_if_the_filter_hides_it(self):
         for path, marker in (
             ('Mac/ContentView.swift', 'synthesizeSegmentNarration(originalCue.id, in: saved)'),
