@@ -10,6 +10,7 @@ elif [[ "$MODE" == "--debug" ]]; then
 else
   CONFIGURATION="Release"
 fi
+if [[ "$CONFIGURATION" == Release ]]; then python3 script/youtube_release.py; fi
 INSTALL_DIR="${VIDISTUDIO_INSTALL_DIR:-/Applications}"
 INSTALL_APP="$INSTALL_DIR/VidiStudio.app"
 LSREGISTER="/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister"
@@ -26,6 +27,9 @@ if [[ ! -f build/engine/vidistudio-engine/.complete ]] || [[ -n "$(find engine -
 fi
 xcodebuild -project VidiStudio.xcodeproj -scheme VidiStudio -configuration "$CONFIGURATION" -derivedDataPath build/DerivedData.noindex CODE_SIGNING_ALLOWED=NO build > build/xcode-build.log 2>&1 || { tail -60 build/xcode-build.log; exit 1; }
 APP="$PWD/build/DerivedData.noindex/Build/Products/$CONFIGURATION/VidiStudio.app"
+if [[ "$CONFIGURATION" == Release ]]; then
+  python3 script/youtube_release.py --verify "$APP/Contents/Resources/youtube-config.json"
+fi
 python3 script/verify_help.py "$APP"
 python3 script/check_macos_compatibility.py "$APP"
 

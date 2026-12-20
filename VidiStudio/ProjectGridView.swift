@@ -56,46 +56,57 @@ struct ProjectGridView: View {
                     .accessibilityAddTraits(selection == project.id ? [.isSelected] : [])
                     .contextMenu {
                         Group {
-                        Button("Open in New Window", systemImage: "macwindow.badge.plus") { openNewWindow(project) }
-                        Divider()
-                        Button("Rename", systemImage: "pencil") { rename(project) }
-                            .disabled(project.integrityPlaceholder == true)
-                        if project.youtubeURL.flatMap(StudioModel.youtubeVideoID) != nil {
-                            Button("Open in YouTube", systemImage: "arrow.up.right.square") { studio.openYouTubeInBrowser(project) }
-                        }
-        Button("Open Project Settings…", systemImage: "gearshape") { studio.requestProjectManagement("project-settings", project: project) }
-            .disabled(!studio.canManageProject("project-settings", project: project))
-        Button("Open in Project Folder", systemImage: "folder") {
-                            if let folder = project.folder { NSWorkspace.shared.open(folder) }
-                        }
-                        if studio.settings.developerModeEnabled {
-                            Button("Open Project Configuration", systemImage: "doc.text") {
-                                openProjectConfiguration(project, studio: studio)
-                            }
-                        }
-                        ProjectAnalysisMenu(project: project, busy: busy, studio: studio) { command in
-                            process(project, command)
-                        }
-                        .disabled(project.integrityPlaceholder == true)
-                        ProjectExportButton(project: project, busy: busy) {
-                            export(project)
-                        }
-                        .disabled(project.integrityPlaceholder == true)
-                        Button("Remove from List", systemImage: "minus.circle") { removeFromList(project) }
-                            .accessibilityIdentifier("remove-from-list")
-                            .help("Remove this entry from the list. The project files stay in their folder. Use Open Project to add it again.")
-                            .disabled(busy)
-                        Divider()
-                        Button("Choose Content to Delete…", systemImage: "eraser", role: .destructive) { clear(project) }.disabled(busy || project.integrityPlaceholder == true || !project.hasGeneratedContent)
-                        if studio.canDeleteProjectVideo(project) {
-                            Button("Delete Project…", systemImage: "trash", role: .destructive) { delete(project) }.disabled(busy)
-                        }
+                            projectFileActions(project)
+                            projectContentActions(project)
                         }.disabled(busy)
                     }
                 }
             }.padding(12)
             if projects.isEmpty { Text("No projects to show").foregroundStyle(.secondary).padding() }
         }.accessibilityLabel("Project grid")
+    }
+
+    @ViewBuilder
+    private func projectFileActions(_ project: StudioProject) -> some View {
+        Button("Open in New Window", systemImage: "macwindow.badge.plus") { openNewWindow(project) }
+        Divider()
+        Button("Rename", systemImage: "pencil") { rename(project) }
+            .disabled(project.integrityPlaceholder == true)
+        if project.youtubeURL.flatMap(StudioModel.youtubeVideoID) != nil {
+            Button("Open in YouTube", systemImage: "arrow.up.right.square") { studio.openYouTubeInBrowser(project) }
+        }
+        Button("Open Project Settings…", systemImage: "gearshape") { studio.requestProjectManagement("project-settings", project: project) }
+            .disabled(!studio.canManageProject("project-settings", project: project))
+        Button("Open in Project Folder", systemImage: "folder") {
+            if let folder = project.folder { NSWorkspace.shared.open(folder) }
+        }
+        if studio.settings.developerModeEnabled {
+            Button("Open Project Configuration", systemImage: "doc.text") {
+                openProjectConfiguration(project, studio: studio)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func projectContentActions(_ project: StudioProject) -> some View {
+        ProjectAnalysisMenu(project: project, busy: busy, studio: studio) { command in
+            process(project, command)
+        }
+        .disabled(project.integrityPlaceholder == true)
+        ProjectExportButton(project: project, busy: busy) {
+            export(project)
+        }
+        .disabled(project.integrityPlaceholder == true)
+        Button("Remove from List", systemImage: "minus.circle") { removeFromList(project) }
+            .accessibilityIdentifier("remove-from-list")
+            .help("Remove this entry from the list. The project files stay in their folder. Use Open Project to add it again.")
+            .disabled(busy)
+        Divider()
+        Button("Choose Content to Delete…", systemImage: "eraser", role: .destructive) { clear(project) }
+            .disabled(busy || project.integrityPlaceholder == true || !project.hasGeneratedContent)
+        if studio.canDeleteProjectVideo(project) {
+            Button("Delete Project…", systemImage: "trash", role: .destructive) { delete(project) }.disabled(busy)
+        }
     }
 }
 

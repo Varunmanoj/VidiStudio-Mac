@@ -253,7 +253,7 @@ private struct NewProjectView: View {
 
             if source == .youtube {
                 Section("Original audio (optional)") {
-                    OriginalAudioImportFields(selection: $assets)
+                    OriginalAudioImportFields(selection: $assets, iconOnlyRemoval: true)
                 }
             }
 
@@ -678,8 +678,8 @@ struct ContentView: View {
             hasApiKey: studio.hasApiKey,
             apiKeyVerified: studio.isApiKeyInvalid ? false : nil,
             aiProcessingBlocked: studio.isAIProcessingBlocked,
-            apiKeyVerificationMessage: studio.apiKeyVerificationMessage,
-            openGeminiSettings: {
+            keyNotice: studio.keyNotice(),
+            openAISettings: {
                 studio.settingsSection = "Gemini"
                 SettingsSectionRequest.request("Gemini")
                 openSettings()
@@ -876,31 +876,12 @@ struct ProjectEditorWindow: View {
                 .toolbar(removing: .sidebarToggle)
         } detail: {
         VStack(spacing: 0) {
-            if studio.isApiKeyInvalid, studio.selected.map({ studio.settings.usesGeminiVideo($0) }) != false {
-                HStack(spacing: 12) {
-                    Image(systemName: "exclamationmark.octagon.fill")
-                        .foregroundStyle(.red)
-                        .imageScale(.medium)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Invalid Gemini API Key")
-                            .font(.subheadline.bold())
-                        Text(studio.apiKeyVerificationMessage ?? "The entered Gemini API key could not be verified. Check the Gemini key in Settings > AI.")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
-                    Spacer()
-                    Button("Open Gemini Settings…") {
-                        studio.settingsSection = "Gemini"
-                        SettingsSectionRequest.request("Gemini")
-                        openSettings()
-                    }
-                    .controlSize(.small)
-                    .help("Open Settings > AI to enter or replace the key")
+            if let project = studio.selected {
+                AIKeyBanner(notice: studio.keyNotice(for: project)) {
+                    studio.settingsSection = "Gemini"
+                    SettingsSectionRequest.request("Gemini")
+                    openSettings()
                 }
-                .padding(.horizontal, 16)
-                .padding(.vertical, 8)
-                .background(Color.red.opacity(0.12))
-                .overlay(Rectangle().frame(height: 1).foregroundStyle(Color.red.opacity(0.3)), alignment: .bottom)
             }
             if showsFileWarning, let project = studio.selected, let report = currentFileWarning {
                 ProjectIntegrityBanner(

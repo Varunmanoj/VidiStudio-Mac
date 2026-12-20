@@ -84,7 +84,7 @@ struct YouTubeReleaseConfiguration: Decodable {
     var apiKey = ""
     static func load() -> Self {
         guard let url = Bundle.main.url(forResource: "youtube-config", withExtension: "json"), let data = try? Data(contentsOf: url), let value = try? JSONDecoder().decode(Self.self, from: data) else { return .init() }
-        return value
+        return Self(apiKey: value.apiKey.trimmingCharacters(in: .whitespacesAndNewlines))
     }
 }
 
@@ -103,6 +103,7 @@ struct YouTubeReleaseConfiguration: Decodable {
 
     private func jsonURL(_ url: URL) async throws -> [String: Any] {
         var request = URLRequest(url: url); request.timeoutInterval = 30
+        request.setValue(configuration.apiKey, forHTTPHeaderField: "X-Goog-Api-Key")
         let (data, response) = try await session.data(for: request)
         guard let status = (response as? HTTPURLResponse)?.statusCode else { throw YouTubeFailure("YouTube did not respond. Try again.") }
         guard (200..<300).contains(status) else {
@@ -132,8 +133,7 @@ struct YouTubeReleaseConfiguration: Decodable {
         var url = URLComponents(string: "https://www.googleapis.com/youtube/v3/videos")!
         url.queryItems = [
             .init(name: "part", value: "snippet,contentDetails,status,statistics"),
-            .init(name: "id", value: id),
-            .init(name: "key", value: configuration.apiKey)
+            .init(name: "id", value: id)
         ]
         let result = try await jsonURL(url.url!)
         guard let item = (result["items"] as? [[String: Any]])?.first(where: { $0["id"] as? String == id }) else {

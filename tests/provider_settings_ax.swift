@@ -482,20 +482,29 @@ func verifyProviderMatrix() throws {
             throw TestFailure("Inaccessible \(key) at \(rect) in \(bounds)")
         }
     }
-    func checkMenu(_ id: String, expected: [String], enabled: [String: Bool] = [:]) throws {
-        let picker = try field(id)
-        try scroll(picker, id, focus: true)
-        AXUIElementSetMessagingTimeout(picker, 0.35)
-        perform(picker, "AXShowMenu")
-        wait()
-        defer { cancelMenu() }
-        var items: [AXUIElement] = []
-        for attempt in 0..<10 {
-            items = menus().flatMap(children).filter { text($0,"AXRole") == "AXMenuItem" && !title($0).isEmpty }
-            if !items.isEmpty { break }
-            if attempt == 4 && menus().isEmpty { perform(picker, "AXShowMenu") }
-            wait(0.15)
+    // SwiftUI can rebuild the picker while a compact form scrolls. Only retry an
+    // absent menu. A menu with wrong choices or state is always a test failure.
+    func openPicker(_ id: String) throws -> [AXUIElement] {
+        for action in ["AXShowMenu", "AXPress"] {
+            let picker = try field(id)
+            try scroll(picker, id, focus: true)
+            guard get(picker, "AXEnabled") as? Bool == true else {
+                throw TestFailure("Disabled picker \(id)")
+            }
+            AXUIElementSetMessagingTimeout(picker, 0.35)
+            perform(picker, action)
+            for _ in 0..<10 {
+                wait(0.15)
+                let items = menus().flatMap(children).filter { text($0,"AXRole") == "AXMenuItem" && !title($0).isEmpty }
+                if !items.isEmpty { return items }
+            }
+            cancelMenu()
         }
+        throw TestFailure("No accessible menu for \(id)")
+    }
+    func checkMenu(_ id: String, expected: [String], enabled: [String: Bool] = [:]) throws {
+        defer { cancelMenu() }
+        let items = try openPicker(id)
         let names = items.map(title)
         guard names == expected, items.filter({ !text($0, "AXMenuItemMarkChar").isEmpty }).count == 1 else {
             throw TestFailure("Missing or unchecked \(id) menu. Found \(names)")
@@ -733,11 +742,8 @@ func verifyProviderMatrix() throws {
         // Leave a user's individual Custom choices intact.
         guard presets.contains(original), get(quality, "AXEnabled") as? Bool == true else { return }
         func select(_ value: String) throws {
-            try scroll(quality, "Quality", focus: true)
-            AXUIElementSetMessagingTimeout(quality, 0.35)
-            perform(quality, "AXShowMenu")
-            wait()
-            guard let item = menus().flatMap(children).first(where: { title($0) == value }),
+            let items = try openPicker("openai-quality")
+            guard let item = items.first(where: { title($0) == value }),
                   get(item, "AXEnabled") as? Bool == true else {
                 cancelMenu()
                 throw TestFailure("Unavailable Quality choice \(value)")
@@ -848,13 +854,32 @@ func verifyProviderMatrix() throws {
                 try scroll(key, "OpenAI key", focus: true)
                 guard text(key, "AXSubrole") == "AXSecureTextField",
                       get(key, "AXFocused") as? Bool == true else { throw TestFailure("Secure field could not be focused") }
-                let keyFrame = dimensions(key)
-                let state = try field("openai-key-status")
-                if name(state).localizedCaseInsensitiveContains("verified") {
-                    let icon = dimensions(state), delete = dimensions(try field("openai-key-delete-icon"))
-                    guard icon.width >= 8, keyFrame.maxX <= icon.minX, icon.maxX <= delete.minX,
-                          abs(icon.midY - keyFrame.midY) < 6 else { throw TestFailure("Status icon is not beside the key") }
+                func checkKeyActions(_ provider: String, _ key: AXUIElement, _ state: AXUIElement) throws {
+                    let prefix = provider.lowercased() + "-key-"
+                    let copy = try field(prefix + "copy-icon")
+                    let keyFrame = dimensions(key), icon = dimensions(state)
+                    let copyFrame = dimensions(copy)
+                    let empty = name(state).lowercased().contains("no api key entered") ||
+                        name(state).lowercased().contains("no openai api key entered")
+                    if empty {
+                        guard name(copy) == "Copy \(provider) API key",
+                              get(copy, "AXEnabled") as? Bool == false, copyFrame.width >= 8,
+                              icon.maxX <= copyFrame.minX, dimensions(window).contains(copyFrame) else {
+                            throw TestFailure("Empty \(provider) must show a disabled Copy button")
+                        }
+                        return
+                    }
+                    let remove = try field(prefix + "delete-icon"), delete = dimensions(remove)
+                    guard name(copy) == "Copy \(provider) API key", name(remove) == "Delete \(provider) API key",
+                          get(copy, "AXEnabled") as? Bool == true, icon.width >= 8, copyFrame.width >= 8,
+                          keyFrame.maxX <= icon.minX, icon.maxX <= copyFrame.minX, copyFrame.maxX <= delete.minX,
+                          abs(icon.midY - keyFrame.midY) < 6, abs(copyFrame.midY - icon.midY) < 6,
+                          abs(delete.midY - icon.midY) < 6, delete.maxX <= dimensions(window).maxX else {
+                        throw TestFailure("Status, Copy and Delete must be named and ordered beside the \(provider) key")
+                    }
                 }
+                let state = try field("openai-key-status")
+                try checkKeyActions("OpenAI", key, state)
                 let check = try field("openai-key-check"), site = try field("openai-keys-site")
                 try scroll(check, "Check key")
                 try scroll(site, "API keys page")
@@ -875,6 +900,14 @@ func verifyProviderMatrix() throws {
                     throw TestFailure("Gemini key check did not finish")
                 }
                 let gemini = name(geminiStatus).localizedCaseInsensitiveContains("key verified")
+                do {
+                    let geminiKey = try field("gemini-api-key")
+                    try scroll(geminiKey, "Gemini key", focus: true)
+                    guard text(geminiKey, "AXSubrole") == "AXSecureTextField" else {
+                        throw TestFailure("Gemini key must remain masked")
+                    }
+                    try checkKeyActions("Gemini", geminiKey, geminiStatus)
+                }
                 let openAI = name(state).localizedCaseInsensitiveContains("key verified")
                 guard try get(field("openai-quality"), "AXEnabled") as? Bool == openAI else {
                     throw TestFailure("OpenAI model profile availability disagrees with verification")

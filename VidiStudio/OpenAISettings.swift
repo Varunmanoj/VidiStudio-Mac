@@ -1,5 +1,38 @@
+import AppKit
 import SwiftUI
 import Combine
+
+@MainActor enum APIKeyClipboard {
+    static func canCopy(_ value: String) -> Bool {
+        !value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    // Resolve the masked field only when the user explicitly asks to copy.
+    @discardableResult
+    static func copy(_ value: String, to board: NSPasteboard = .general) -> Bool {
+        let key = value.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !key.isEmpty else { return false }
+        let item = NSPasteboardItem()
+        guard item.setString(key, forType: .string),
+              item.setData(Data(), forType: .init("org.nspasteboard.ConcealedType")),
+              item.setData(Data(), forType: .init("org.nspasteboard.TransientType")) else { return false }
+        board.prepareForNewContents(with: .currentHostOnly)
+        return board.writeObjects([item])
+    }
+}
+
+struct APIKeyCopyButton: View {
+    let provider: String
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) { Image(systemName: "doc.on.doc") }
+            .buttonStyle(.borderless)
+            .help("Copy \(provider) API key")
+            .accessibilityLabel("Copy \(provider) API key")
+            .accessibilityIdentifier(provider.lowercased() + "-key-copy-icon")
+    }
+}
 
 struct APIKeyStatusIcon: View {
     let symbol: String
@@ -187,9 +220,17 @@ struct OpenAISettingsSections: View {
     @Bindable var studio: StudioModel
     @Environment(\.openURL) private var openURL
     @State private var input = ""
+    @State private var copyFeedback: String?
+
+    private func copyKey() {
+        guard present else { return }
+        let message = APIKeyClipboard.copy(input) ? "OpenAI API key copied." : "Couldn’t copy the OpenAI API key."
+        copyFeedback = message
+        AccessibilityNotification.Announcement(message).post()
+    }
     private let providers = [("gemini-developer", "Gemini"), ("openai", "OpenAI")]
     private let profiles = [("lower", "Lower cost"), ("balanced", "Balanced"), ("higher", "Higher quality")]
-    private var present: Bool { !input.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+    private var present: Bool { APIKeyClipboard.canCopy(input) }
     private var canCheck: Bool {
         !studio.busy && present && input.trimmingCharacters(in: .whitespacesAndNewlines) == studio.settings.openAIKey
     }
@@ -227,6 +268,7 @@ struct OpenAISettingsSections: View {
     @ViewBuilder private var connectionMenu: some View {
         Button("Check API Key & Reload Models", systemImage: "arrow.clockwise", action: check).disabled(!canCheck)
         Button("Open OpenAI API Keys", systemImage: "arrow.up.right.square", action: manage)
+        Button("Copy OpenAI API Key", systemImage: "doc.on.doc", action: copyKey).disabled(!present)
         Button("Delete OpenAI API Key…", systemImage: "trash", role: .destructive, action: delete).disabled(!present || studio.busy)
     }
 
@@ -248,9 +290,15 @@ struct OpenAISettingsSections: View {
                     .accessibilityLabel("OpenAI API key")
                     .accessibilityIdentifier("openai-api-key")
                     .onSubmit(check)
-                    .onChange(of: input) { _, value in studio.replaceOpenAIKey(value) }
+                    .onChange(of: input) { _, value in
+                        copyFeedback = nil
+                        studio.replaceOpenAIKey(value)
+                    }
                 APIKeyStatusIcon(symbol: statusSymbol, color: statusColor, label: status)
                     .accessibilityIdentifier("openai-key-status")
+                APIKeyCopyButton(provider: "OpenAI", action: copyKey)
+                    .disabled(!present)
+                    .contextMenu { connectionMenu }
                 if present {
                     Button(role: .destructive, action: delete) {
                         Image(systemName: "trash").foregroundStyle(.red)
@@ -265,6 +313,7 @@ struct OpenAISettingsSections: View {
                 VStack(alignment: .leading, spacing: 8) { connectionButtons }
             }
             .contextMenu { connectionMenu }
+            if let copyFeedback { Text(copyFeedback).font(.caption).foregroundStyle(.secondary) }
             if checkFailed || (studio.openAIReady && studio.settings.openAIModelIDs.isEmpty) {
                 Text(status).font(.caption).foregroundStyle(.secondary)
             }

@@ -20,15 +20,6 @@ python3 script/package_browser_extension.py --local-resources "$TARGET_BUILD_DIR
 python3 script/build_help.py
 ditto build/help/VidiStudio.help "$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH/VidiStudio.help"
 
-if [[ -f "$SRCROOT/Config/youtube-release.json" ]]; then
-  python3 - "$SRCROOT/Config/youtube-release.json" "$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH/youtube-config.json" <<'PYCONFIG'
-import json
-import sys
-from pathlib import Path
-
-api_key = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8-sig")).get("apiKey", "")
-Path(sys.argv[2]).write_text(json.dumps({"apiKey": api_key}), encoding="utf-8")
-PYCONFIG
-else
-  rm -f "$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH/youtube-config.json"
-fi
+YOUTUBE_MODE=""
+if [[ "$CONFIGURATION" == Debug ]]; then YOUTUBE_MODE=--debug; fi
+python3 script/youtube_release.py $YOUTUBE_MODE --prepare "$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH/youtube-config.json"
