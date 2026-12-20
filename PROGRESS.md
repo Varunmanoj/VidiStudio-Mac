@@ -1,3 +1,9 @@
+## 2026-12-20 — YouTube Fetch Details parity, 1.0.558 (558)
+
+- The Mac picker already showed native progress. Added checks on both platforms to keep Fetch Details loading separate from errors. The Windows picker now mirrors the Mac behavior. No menu, shortcut or Mac picker changes.
+- The icon, menu and layout checks passed. The paired suite ran 136 tests with one opt-in skip. The installed Mac engine suite ran 733 tests with eight skips and no failures.
+- Built and launched with script/build_and_run.sh --verify. Verified the installed app and registered Safari, Share and Finder extensions at 1.0.558 build 558, Apple team LLVWNNUV26. Spotlight found only /Applications/VidiStudio.app.
+
 ## 2026-12-20 — Desktop publication, 1.0.557 (557)
 
 - [PR 4](https://github.com/Varunmanoj/VidiStudio-Mac/pull/4) merged into main at dac6605bc26ef663122f6939f70e25267ae429b1 with the same tree as e6261623590d. Packaged the Apple Development–signed Apple Silicon DMG and ZIP in dist/release/1.0.557/ with the matching media source archive. The builds are unnotarized. LaunchServices listed only /Applications/VidiStudio.app and its three embedded extensions.
