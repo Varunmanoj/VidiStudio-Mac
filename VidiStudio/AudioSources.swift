@@ -132,8 +132,21 @@ struct YouTubeAudioSourceControls: View {
 
 struct OriginalAudioImportFields: View {
     @Binding var selection: ImportAssetSelection
+    var iconOnlyRemoval = false
     var canChoose = true
     var blockedMessage = "Remove the local playback video to import original audio."
+
+    private func chooseAudio() {
+        guard canChoose, let file = ImportFileKind.originalAudio.choose() else { return }
+        selection.originalAudio = file
+    }
+
+    private func removeSelection() {
+        guard selection.originalAudio != nil else { return }
+        selection.originalAudio = nil
+        selection.originalAudioPlayback = false
+        selection.originalAudioTranscription = false
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -141,24 +154,49 @@ struct OriginalAudioImportFields: View {
                 Text(selection.originalAudio?.lastPathComponent ?? (canChoose ? "No original audio file selected" : blockedMessage))
                     .lineLimit(2).textSelection(.enabled)
                 Spacer()
-                Button("Choose Audio File…") {
-                    if let file = ImportFileKind.originalAudio.choose() { selection.originalAudio = file }
-                }
-                .disabled(!canChoose)
+                Button("Choose Audio File…", systemImage: "waveform", action: chooseAudio)
+                    .disabled(!canChoose)
+                    .accessibilityIdentifier("choose-original-audio")
                 if selection.originalAudio != nil {
-                    Button("Remove Selection") { selection.originalAudio = nil }
+                    let remove = Button("Remove Selection", systemImage: "xmark", action: removeSelection)
+                        .accessibilityLabel("Remove Selection")
+                        .help("Remove Selection")
+                        .accessibilityIdentifier("clear-original-audio")
+                    if iconOnlyRemoval {
+                        remove.labelStyle(.iconOnly)
+                    } else {
+                        remove
+                    }
                 }
             }
-            if selection.originalAudio != nil {
-                Picker("Use original audio", selection: $selection.originalAudioPlayback) {
-                    Text("Keep YouTube playback audio").tag(false)
-                    Text("Play the imported audio").tag(true)
-                }.pickerStyle(.radioGroup)
-                Picker("Transcription source", selection: $selection.originalAudioTranscription) {
-                    Text("YouTube video").tag(false)
-                    Text("Chosen original audio file").tag(true)
-                }.pickerStyle(.radioGroup)
+            .contextMenu {
+                Button("Choose Audio File…", systemImage: "waveform", action: chooseAudio).disabled(!canChoose)
+                if selection.originalAudio != nil {
+                    Button("Remove Selection", systemImage: "xmark", action: removeSelection)
+                }
             }
+            if canChoose, selection.originalAudio != nil {
+                sourceChoices("Use original audio", id: "original-audio-playback", useFile: $selection.originalAudioPlayback,
+                              youtube: "Keep YouTube playback audio", imported: "Play the imported audio")
+                sourceChoices("Transcription source", id: "original-audio-transcription", useFile: $selection.originalAudioTranscription,
+                              youtube: "YouTube video", imported: "Chosen original audio file")
+            }
+        }
+    }
+
+    private func sourceChoices(_ title: String, id: String, useFile: Binding<Bool>, youtube: String, imported: String) -> some View {
+        Picker(title, selection: useFile) {
+            Text(youtube).tag(false)
+            Text(imported).tag(true)
+        }
+        .pickerStyle(.radioGroup)
+        .accessibilityIdentifier(id)
+        .contextMenu {
+            Picker(title, selection: useFile) {
+                Label(youtube, systemImage: "play.rectangle").tag(false)
+                Label(imported, systemImage: "waveform").tag(true)
+            }
+            .pickerStyle(.inline)
         }
     }
 }

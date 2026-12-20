@@ -65,8 +65,8 @@ struct ProjectBrowserPage: View {
     var hasApiKey: Bool = true
     var apiKeyVerified: Bool? = nil
     var aiProcessingBlocked: Bool = false
-    var apiKeyVerificationMessage: String? = nil
-    var openGeminiSettings: () -> Void = {}
+    var keyNotice = AIKeyNotice()
+    var openAISettings: () -> Void = {}
     let newProject: () -> Void
     let openProjectFolder: () -> Void
     let openEditor: (StudioProject) -> Void
@@ -132,34 +132,8 @@ struct ProjectBrowserPage: View {
             .padding(.top, 20)
             .padding(.bottom, 14)
 
-            if apiKeyVerified == false {
-                HStack(spacing: 12) {
-                    Image(systemName: "exclamationmark.octagon.fill")
-                        .font(.title2)
-                        .foregroundStyle(.red)
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text("Invalid Gemini API Key")
-                            .font(.headline)
-                        Text(apiKeyVerificationMessage ?? "The entered Gemini API key could not be verified. Gemini tasks need a verified key.")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
-                    Spacer()
-                    Button("Open Gemini Settings…") {
-                        openGeminiSettings()
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .controlSize(.regular)
-                }
-                .padding(12)
-                .background(.red.opacity(0.12), in: RoundedRectangle(cornerRadius: 10))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 10)
-                        .stroke(.red.opacity(0.3), lineWidth: 1)
-                )
+            AIKeyBanner(notice: keyNotice, openSettings: openAISettings)
                 .padding(.horizontal, 20)
-                .padding(.bottom, 12)
-            }
 
             Divider()
 

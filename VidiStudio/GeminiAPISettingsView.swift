@@ -91,15 +91,27 @@ struct GeminiAPISettingsView: View {
     @State private var keyDebounceTask: Task<Void, Never>?
     @State private var advancedExpanded = false
     @State private var apiKey: String
+    @State private var copyFeedback: String?
+
+    private func copyKey() {
+        guard hasApiKey else { return }
+        let message = APIKeyClipboard.copy(apiKey) ? "Gemini API key copied." : "Couldn’t copy the Gemini API key."
+        copyFeedback = message
+        AccessibilityNotification.Announcement(message).post()
+    }
+
+    @ViewBuilder private var keyMenu: some View {
+        Button("Copy Gemini API Key", systemImage: "doc.on.doc", action: copyKey).disabled(!hasApiKey)
+        Button("Delete Gemini API Key…", systemImage: "trash", role: .destructive, action: requestKeyDeletion)
+            .disabled(!hasApiKey || studio.busy)
+    }
 
     init(studio: StudioModel) {
         self.studio = studio
         _apiKey = State(initialValue: studio.settings.apiKey)
     }
 
-    private var hasApiKey: Bool {
-        !apiKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-    }
+    private var hasApiKey: Bool { APIKeyClipboard.canCopy(apiKey) }
 
     private var keyStatusLabel: String {
         guard hasApiKey else { return "No API Key Entered" }
@@ -154,6 +166,7 @@ struct GeminiAPISettingsView: View {
                     }
                     .onAppear { apiKey = studio.settings.apiKey }
                     .onChange(of: apiKey) { _, newValue in
+                        copyFeedback = nil
                         // Populating the field from Keychain is not an edit.
                         guard newValue != studio.settings.apiKey else { return }
                         studio.setDeveloperApiKey(newValue)
@@ -175,6 +188,9 @@ struct GeminiAPISettingsView: View {
                 APIKeyStatusIcon(symbol: keyStatusSymbol, color: keyStatusColor, label: keyStatusLabel)
                     .accessibilityIdentifier("gemini-key-status")
 
+                APIKeyCopyButton(provider: "Gemini", action: copyKey)
+                    .disabled(!hasApiKey)
+                    .contextMenu { keyMenu }
                 if hasApiKey {
                     Button(role: .destructive, action: requestKeyDeletion) {
                         Image(systemName: "trash")
@@ -185,7 +201,7 @@ struct GeminiAPISettingsView: View {
                     .help("Delete API key from Keychain")
                     .accessibilityLabel("Delete Gemini API key")
                     .accessibilityIdentifier("gemini-key-delete-icon")
-                    .contextMenu { Button("Delete Gemini API Key…", systemImage: "trash", role: .destructive, action: requestKeyDeletion) }
+                    .contextMenu { keyMenu }
                 }
             }
             HStack(spacing: 8) {
@@ -203,6 +219,7 @@ struct GeminiAPISettingsView: View {
 
             }
 
+            if let copyFeedback { Text(copyFeedback).font(.caption).foregroundStyle(.secondary) }
             if hasApiKey, let failure = studio.apiKeyCheckFailureMessage {
                 Text(failure).font(.caption).foregroundStyle(.secondary)
             }
