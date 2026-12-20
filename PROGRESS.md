@@ -1,3 +1,11 @@
+## 2026-12-20 — Desktop publication, 1.0.558 (558)
+
+- [PR 5](https://github.com/Varunmanoj/VidiStudio-Mac/pull/5) merged into main at 2aeb4eaff21ab52f9e36f14702c37b254dfb377b with the same tree as f0aad5565259. Packaged the Apple Development–signed Apple Silicon DMG and ZIP in dist/release/1.0.558/ with the matching media source archive. The builds are unnotarized. LaunchServices listed only /Applications/VidiStudio.app and its three embedded extensions.
+- Packaged-engine suite completed 733 tests with eight skips and no failures. All six YouTube tests passed separately with live packaged checks. The Mac spinner was unchanged. The Windows packaged smoke suite checked the loading and error panels in both themes.
+- [Mac](https://github.com/Varunmanoj/VidiStudio-Mac/releases/tag/v1.0.558) and [Windows](https://github.com/Varunmanoj/Vidi-Studio-Windows/releases/tag/v1.0.558) are public GitHub evaluation prereleases. Both tags point to the tested merge commits. Verified the GitHub release notes for Fetch Details and OpenAI for local projects. All ten anonymous asset downloads matched the original byte counts and SHA-256 hashes.
+- [Website PR 5](https://github.com/Varunmanoj/VidiStudio/pull/5) merged at bda91af91ff4340afdb43630643368becc6503ee. Local TypeScript, production build and both Help guides passed with 17 chapters, 122 topic links and 18 searches per platform. Cloudflare Pages reported success. The live JS bundle and both Help data files matched the tested build byte for byte.
+- Local preview and production passed the homepage, [download page](https://accessivideo.pages.dev/download), keyboard navigation, version labels, Store and release links, Help search and export anchor checks at 390 and 1440 pixels in light and dark modes. Rechecked the linked Mac DMG and both Windows ZIPs anonymously after deployment. Sizes and hashes matched.
+
 ## 2026-12-20 — YouTube Fetch Details parity, 1.0.558 (558)
 
 - The Mac picker already showed native progress. Added checks on both platforms to keep Fetch Details loading separate from errors. The Windows picker now mirrors the Mac behavior. No menu, shortcut or Mac picker changes.
