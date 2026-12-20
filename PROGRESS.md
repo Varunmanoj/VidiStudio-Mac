@@ -1,3 +1,11 @@
+## 2026-12-20 — Desktop publication, 1.0.557 (557)
+
+- [PR 4](https://github.com/Varunmanoj/VidiStudio-Mac/pull/4) merged into main at dac6605bc26ef663122f6939f70e25267ae429b1 with the same tree as e6261623590d. Packaged the Apple Development–signed Apple Silicon DMG and ZIP in dist/release/1.0.557/ with the matching media source archive. The builds are unnotarized. LaunchServices listed only /Applications/VidiStudio.app and its three embedded extensions.
+- Packaged-engine suite completed 732 tests with eight skips and no failures. All six YouTube tests passed separately with live packaged checks. The native Mac chooser was unchanged. The interactive file selection and cancellation check for this patch ran on Windows.
+- [Mac](https://github.com/Varunmanoj/VidiStudio-Mac/releases/tag/v1.0.557) and [Windows](https://github.com/Varunmanoj/Vidi-Studio-Windows/releases/tag/v1.0.557) are public GitHub evaluation prereleases. Both tags point to the tested merge commits. Checked release notes, including OpenAI for local projects. All ten anonymous asset downloads matched the original byte counts and SHA-256 hashes.
+- [Website PR 4](https://github.com/Varunmanoj/VidiStudio/pull/4) merged at e7a62a347592822aec6eb145638e9a6ec7bf7835. Local TypeScript, production build and both Help guides passed with 17 chapters, 122 topic links and 17 searches per platform. Cloudflare Pages reported success. The live JS bundle and both Help data files matched the tested build byte for byte.
+- Local preview and production passed the homepage, [download page](https://accessivideo.pages.dev/download), keyboard navigation, version labels, Store and release links, Help search and export anchor checks at 390 and 1440 pixels in light and dark modes. Rechecked the linked Mac DMG and both Windows ZIPs anonymously after deployment. Sizes and hashes matched.
+
 ## 2026-12-20 — YouTube audio chooser, 1.0.557 (557)
 
 - Kept the Mac native modal picker. The paired Windows fix binds asset choosers to the visible dialog. The desktop checks now reject a gallery or editor owner and missing cancellation and focus safeguards.
