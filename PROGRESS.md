@@ -1,3 +1,9 @@
+## 2026-12-20 — YouTube audio chooser, 1.0.557 (557)
+
+- Kept the Mac native modal picker. The paired Windows fix binds asset choosers to the visible dialog. The desktop checks now reject a gallery or editor owner and missing cancellation and focus safeguards.
+- Passed icon, menu and layout checks and all 129 menu and layout tests. The YouTube suite passed five tests and left the opt-in live archive test for packaging.
+- Built, installed and launched with script/build_and_run.sh --verify. The installed app and the Safari, Share and Finder extensions verified at 1.0.557 build 557 with Apple team LLVWNNUV26 and the registration checks passed. Spotlight found one installed copy.
+
 ## 2026-12-20 — Desktop publication, 1.0.556 (556)
 
 - [PR 3](https://github.com/Varunmanoj/VidiStudio-Mac/pull/3) merged into main at `46753c86ffc9f383477f5700d06d54815354cb22` with the same tree as tested commit `1a3856561e35`. The Apple Silicon DMG and ZIP in `dist/release/1.0.556/` contain the verified Apple Development–signed installation and all three extensions. The installers are unnotarized. Both archives passed signature, version, publisher configuration and packaged-engine checks.
