@@ -82,6 +82,7 @@ enum SegmentProvider {
         case "all": "All providers"
         case "gemini", "gemini-developer": "Gemini"
         case "openai": "OpenAI"
+        case "connected-assistant": "Connected AI assistant"
         case "mixed": "Mixed"
         case "missing": "Missing audio"
         case "unknown": "Not recorded"

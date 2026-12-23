@@ -427,6 +427,7 @@ def check_provider_settings(mac, mac_settings, windows, windows_settings):
 def check_processing_menu(mac, windows):
     """Settings destinations stay on both menus. Only an editor can focus history."""
     actions = [('ai-provider-settings', 'AI Provider Settings…', 'P'),
+               ('assistant-settings', 'Connected AI Assistant (MCP)', 'M'),
                ('narration-settings', 'Narration Settings…', 'V'),
                ('show-processing-history', 'Show Processing History', 'H')]
     m = mac.partition('Menu("AI Processing", systemImage: "cpu")')[2].partition('Menu("Analysis"')[0]

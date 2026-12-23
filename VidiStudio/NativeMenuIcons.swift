@@ -84,6 +84,7 @@ enum NativeMenuIcons {
         "Filter Projects by AI Provider": "sparkles",
         "AI Processing": "cpu",
         "AI Provider Settings…": "slider.horizontal.3",
+        "Connected AI Assistant (MCP)": "link",
         "Narration Settings…": "speaker.wave.2",
         "Show Processing History": "clock.arrow.circlepath",
         "Filter Projects…": "line.3.horizontal.decrease.circle",

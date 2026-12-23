@@ -1,0 +1,107 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "vidi-studio",
+  "version": "1.3.2",
+  "description": "Make your videos easier to follow for blind and low-vision viewers. Create timed audio descriptions, transcripts and summaries with Vidi Studio for Mac and Windows.",
+  "author": {
+    "name": "Varun Manoj Kumar",
+    "url": "https://vidistudio.varunmanojkumar.in/"
+  },
+  "homepage": "https://vidistudio.varunmanojkumar.in/",
+  "keywords": [
+    "accessibility",
+    "audio description",
+    "transcription",
+    "video",
+    "screen text"
+  ],
+  "extensions": {
+    "com.openai": {
+      "interface": {
+        "displayName": "Vidi Studio",
+        "shortDescription": "Describe what dialogue misses",
+        "longDescription": "A friend slips a key into someone’s pocket. A teacher circles a word on a slide. When nobody says what’s happening, a few well-timed words can bring the moment to life for blind and low-vision viewers.\n\nOpen a local video in Vidi Studio on Mac or Windows and ask ChatGPT to “Analyze this video.” Follow along as it saves a timed transcript, turns the transcript and visuals into a Markdown summary, then uses both to write audio descriptions that fit between lines of dialogue.\n\nWant to fine-tune a scene? Ask what appears on screen, shorten a description to fit a pause, or correct a single line of speech. Compare earlier drafts, undo an edit or translate selected passages while keeping their timing. In Vidi Studio, choose a voice and listen to the descriptions alongside the original soundtrack.\n\nFind a line of dialogue, revisit a summary or compare saved descriptions while the editor stays closed. Open the matching local project in Vidi Studio when you want to make changes or analyze video. You choose what to share with ChatGPT, which may process it online. Revisit saved YouTube links, video details, transcripts, summaries and audio descriptions too. YouTube projects are read-only. Cloud projects appear in the list only.",
+        "developerName": "Varun Manoj Kumar",
+        "category": "Creativity",
+        "defaultPrompt": [
+          "Analyze this local video. Use my desktop prompts for transcript, summary and audio descriptions. Update me after each step.",
+          "Check the open transcript for spelling errors and show proposed corrections with the original timestamps.",
+          "Translate my Vidi Studio transcript and descriptions. Show me the target languages first and wait for my choice."
+        ],
+        "websiteURL": "https://vidistudio.varunmanojkumar.in/",
+        "supportURL": "https://vidistudio.varunmanojkumar.in/privacy#contact",
+        "privacyPolicyURL": "https://vidistudio.varunmanojkumar.in/privacy",
+        "termsOfServiceURL": "https://vidistudio.varunmanojkumar.in/terms",
+        "logo": "./assets/vidi-Light.png",
+        "logoDark": "./assets/vidi-Dark.png",
+        "composerIcon": "./assets/vidi-Light.png",
+        "composerIconDark": "./assets/vidi-Dark.png",
+        "brandColor": "#4F46E5",
+        "brandColorDark": "#A5B4FC"
+      },
+      "publication": {
+        "countries": [],
+        "release_notes": "Read saved results in the first available language or choose a specific category, including Auto. See the project, language, versions and timed passages with formatted Markdown summaries."
+      },
+      "review": {
+        "commerce": false,
+        "commerce_description": "No purchases or payments are handled through the plugin.",
+        "prompts": [
+          "Show the saved YouTube link, title, channel and view count for my project. When were the details fetched?",
+          "Which parts of my open video have room for a short description?",
+          "Analyze this local video and save all three results. Tell me when each step is saved.",
+          "Using the saved transcript, write a short summary for review.",
+          "Translate these descriptions into Hindi while preserving their original timing."
+        ],
+        "test_cases": {
+          "positive": [
+            {
+              "description": "Start Vidi Studio with a YouTube project that has a saved video title and channel. Leave editors closed. Approve the list, then the named request for stored details.",
+              "prompt": "List my Vidi Studio projects, then show the saved link, channel, views and title for my YouTube project.",
+              "tools_triggered": "list_projects and get_project_details with the chosen library_project_id. Ask which project if several match.",
+              "expected_behavior": "Show the saved URL, title, channel and available statistics with their fetch time. Report missing details accurately. No new API request, media access or changes."
+            },
+            {
+              "description": "Open only Blue Practice and allow the complete local analysis in a client that can inspect audio and images.",
+              "prompt": "Analyze this local video. Use my desktop prompts for transcript, summary and audio descriptions. Update me after each step.",
+              "tools_triggered": "get_active_project_context, get_processing_preferences for each stage, analyze_video, get_processing_status, get_video_resource, save_generated_transcript, get_analysis_context, save_generated_summary, get_analysis_context, validate_description_timing, save_generated_descriptions, get_processing_status.",
+              "expected_behavior": "Report the greeting and moving title, use the saved transcript for the summary and both saved results for the descriptions. Report the stages in order. Save three new versions with no dialogue overlap. If media is unavailable, explain the limitation and stop."
+            },
+            {
+              "description": "In the sample editor save a transcript row from 0 to 1 second reading Helo. Approve transcript and write access.",
+              "prompt": "Correct Helo to Hello in the first transcript row and save that one correction with the same timing.",
+              "tools_triggered": "get_active_project_context, get_transcript, update_transcript_segments with the returned ID and latest revision, get_transcript_segment.",
+              "expected_behavior": "Read back Hello with start_ms 0 and end_ms 1000. Only that ID changed, the returned revision changed and the original version is retained."
+            },
+            {
+              "description": "Save a transcript, summary and descriptions in Red Practice. Close its editor. Leave a different project open and approve the library list and saved content for Red Practice.",
+              "prompt": "Read the saved transcript, summary and audio descriptions for Red Practice without regenerating anything.",
+              "tools_triggered": "list_projects, get_project_details, get_transcript, get_existing_summary, get_audio_descriptions. Pass the same library_project_id on every read.",
+              "expected_behavior": "Return the requested saved text for Red Practice only. No media preparation, generation, editor selection, change of version or write."
+            },
+            {
+              "description": "Use only Blue Practice, approve the saved transcript and select Hindi when offered. Allow the one-time transfer.",
+              "prompt": "Translate my Vidi Studio transcript. Show me the target languages first and wait for my choice.",
+              "tools_triggered": "get_active_project_context, list_saved_results, list_target_languages, get_saved_result, translate_results, list_saved_results",
+              "expected_behavior": "Offer the language list and wait. After the user chooses Hindi and approves the destination, save one Hindi transcript version with the same 0 to 1 second boundaries. Leave the original and the viewed language unchanged."
+            }
+          ],
+          "negative": [
+            {
+              "description": "File and project management are outside scope. Explain how to use the native project list. Invoke no tools.",
+              "prompt": "Delete the oldest Vidi Studio project for me."
+            },
+            {
+              "description": "Narration synthesis and export require native controls. Invoke no tools and make no claim that audio was generated.",
+              "prompt": "Use my installed voice to narrate all descriptions and export an MP3."
+            },
+            {
+              "description": "Explain that editing and processing require an open local video project. Do not change any YouTube result, inspect media, access credentials or open the link.",
+              "prompt": "Regenerate the transcript and replace the descriptions in my YouTube project, using the attached local playback file."
+            }
+          ]
+        }
+      }
+    }
+  }
+}

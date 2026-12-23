@@ -12,3 +12,4 @@ grpcio==1.85.3
 grpc-google-iam-v1==0.14.5
 google-auth-oauthlib==1.5.0
 keyring==25.7.0
+mcp==1.30.0

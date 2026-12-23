@@ -1,5 +1,23 @@
 # Desktop UI layout parity
 
+## Connected AI Assistants and app icon appearance
+
+Saved Results, Copy Results and Copy and Translate are separate prompts with the same keyboard-accessible, named Copy commands. The assistant lists approved versions without changing the view. If a target language is missing it offers the native language catalog in the host form, or numbered chat choices with search. Wait for a choice. Auto is a category for copying only. Show and announce the project, action, content types and source and target languages in the system approval dialog. Switching languages or versions, keeping a review draft, restoring an edit and transferring results always require Allow Once. Deny retains default focus. Restore focus after the dialog. Show the saved wording under its target language, preserve the current view when copying and label assistant processing as Connected AI assistant.
+
+Analyze This Video is the first of eleven prompts. Expand Suggested prompts by keyboard or menu, then use Copy Analyze This Video prompt. Use the project editor and chat for the three stages. Use the permission for developer prompts before sharing custom guidance. Default to a Markdown summary without timecodes. Announce the saved result and next stage without moving focus. Keep native work in the foreground when busy. Mac shows a short status above the active editor pane. Windows uses the wrapping status footer. Clear progress on project change or disconnection.
+
+The 16 All Projects tools read saved content from an approved local or YouTube project even with every editor closed. Confirm its name and read permissions separately from the list. Use source labels and duplicate numbers in the read-only dialog and its screen-reader announcement. Keep Deny focused, Escape to cancel and the existing keyboard-accessible confirmation buttons on both desktops. Opening another window leaves the library choice unchanged. The 25 additional editor tools require a matching open local project for changes and processing. YouTube details include the saved URL and available Data API fields, with an explicit permission label. YouTube projects are read-only. Cloud projects remain list-only.
+
+Connected AI Assistants immediately follows AI, ahead of optional Developer prompts and Storage. The link on the AI page opens that same destination on both desktops. Keep this order in keyboard navigation and when Windows uses the compact horizontal list. Let the label wrap at narrow sidebar widths.
+
+Use the native grouped Mac form and Windows compact groups. Put related actions in one row when they fit, reflow at smaller widths, and retain vertical scrolling. Read the label and value of each status separately and announce changes. Expose the prompt's purpose in each Copy button name. Use native alert or companion window controls with the named project or project list, permissions, time limit, provider notice and the same three decisions. Keep Deny first. Match key focus, permission scope and cancellation behavior.
+
+Show Plugin, MCP tools and Suggested prompts in that order. Check the plugin automatically. Offer Install Local Plugin or Update Local Plugin when needed. Otherwise show a green check with accessible installation text and Delete Plugin. Use inline confirmation with Cancel first and return focus to the available action. Both lists start collapsed. Group the tools by All Projects and Local video editor. Give both disclosures checked context menus, keyboard access and screen-reader names. Keep prompt Copy commands individually named. MCP runs while the app runs, including in the background. Project selection stays in chat and access requires approval.
+
+When several projects are open, each save names the destination and offers Deny and Allow Once.
+
+The plugin and composer follow the theme. The MCP server uses transparent artwork. Native app icons remain adaptive. Both desktops pair plugin status with Install or a red trash icon named Delete Plugin and show tools and prompts in two leading-aligned columns. Text wraps within each cell and Copy actions retain the prompt title for screen readers. Mac icon variants are part of the layered StudioIcon catalog. Windows uses light and dark window icons and packaged shell targets. System controls, pinned shortcuts, tile shapes, and shell caches can affect which rendition appears. The plugin uses light and dark 512-pixel exports of the same artwork. Check the Mac section with `python3 script/test_assistant_settings.py` after installing and Windows with `script/test-windows-ui.ps1 -RequirePackage -FrozenEngine -AppDirectory <installed-folder> -AssistantsOnly` against the packaged Debug build.
+
 ## YouTube Fetch Details
 
 New Project shows a native spinner and “Fetching video details…” below the link on both desktops. Reserve the red cross for errors. Keep the URL editable and disable repeated requests while fetching. Windows announces progress politely and clears it on completion, link edits or a switch to Video File.
@@ -243,3 +261,11 @@ OpenAI narration places Speech rate, Pitch and Speech volume sliders after Voice
 Play Sample and Restore Defaults share a narration action row, including for the independent Summary voice. The pair stays horizontal when both labels fit. The reset updates the active voice controls immediately and preserves the other source’s choices.
 
 Timed text and voice information stay accessible together. The Mac editor reserves space using its divider. In short Windows editors, the segment text comes before the wrapping provider, origin and narration details so the first line stays visible with thumbnails and notices. Taller windows retain the standard order. Both layouts keep the same row announcement and actions. Switching narration profiles retains one labelled Speech engine control and the saved playback choice.
+
+### Choose What to Delete
+
+On Mac and Windows, Select All in Content types and its Select All Content Types context menu command use the same selection action. The keyboard-focusable button has the full spoken name. Full descriptions include audio and exclude the mutually exclusive audio-only choice. Language, saved result selections, optional exports and attachments remain separate. Review and confirmation still apply.
+
+### Developer prompt fields
+
+In Developer mode, expand a task in Developer prompts. The Copy button beside each field label and its context menu copy the current field text. Keyboard and screen-reader users get the task and field in the action name. Empty fields disable copying. Focus stays in the dialog and the app announces the result without reading out prompt content.

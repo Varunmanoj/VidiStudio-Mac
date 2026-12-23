@@ -20,6 +20,70 @@ class DesktopUILayoutParityTests(unittest.TestCase):
             raise unittest.SkipTest('Paired desktop source checks need both checkouts; native parity remains unverified.')
         cls.source = contract.sources(workspace)
 
+    def test_assistant_consent_settings_and_menus(self):
+        for path, token, message in (
+            ('Mac/ConnectedAssistants.swift', 'Share All Projects list?', 'assistant consent'),
+            ('Mac/ConnectedAssistants.swift', 'Allow read-only access to ', 'assistant consent'),
+            ('Mac/ConnectedAssistants.swift', 'Saved YouTube URL and video details', 'assistant consent'),
+            ('Windows/Services/ConnectedAssistants.cs', 'Saved YouTube URL and video details', 'assistant consent'),
+            ('Windows/Services/ConnectedAssistants.cs', 'Allow read-only access to ', 'assistant consent'),
+            ('Mac/ConnectedAssistants.swift', 'revoke_editors', 'assistant consent'),
+            ('Windows/Services/ConnectedAssistants.cs', 'revoke_editors', 'assistant consent'),
+            ('Windows/Services/ConnectedAssistants.cs', 'Allow Once', 'assistant consent'),
+            ('Mac/ConnectedAssistants.swift', 'LazyVGrid(columns: [column, column]', 'check assistant'),
+            ('Mac/ConnectedAssistants.swift', '.help("Delete Plugin")', 'check assistant'),
+            ('Windows/Views/SettingsDialog.Assistants.cs', 'Grid.SetColumn(cell, index % 2)', 'check assistant'),
+            ('Windows/Views/SettingsDialog.Assistants.cs', 'SystemFillColorCriticalBrush', 'check assistant'),
+            ('Mac/SettingsView.swift', 'pasteboard.setString(value.wrappedValue', 'check assistant'),
+            ('Windows/Views/SettingsDialog.Compact.cs', 'AssistantCopy(field.Text)', 'check assistant'),
+            ('Mac/ConnectedAssistants.swift', 'assistant-delete', 'matching controls'),
+            ('Windows/Views/SettingsDialog.Assistants.cs', 'assistant-install-confirm', 'matching controls'),
+            ('Mac/ConnectedAssistants.swift', 'Plugin installed', 'matching controls'),
+            ('Mac/ConnectedAssistants.swift', 'Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)', 'native menus'),
+            ('Windows/Views/SettingsDialog.Assistants.cs', 'AutomationProperties.SetName(toolGroup', 'native menus'),
+            ('Windows/Views/SettingsDialog.Assistants.cs', 'button.ContextFlyout = menu', 'native menus'),
+            ('Windows/Views/SettingsDialog.cs', 'initialSection >= 9', 'native menus'),
+            ('Windows/Views/SettingsDialog.cs', 'sectionList.ScrollIntoView(current)', 'native menus'),
+            ('Windows/Views/SettingsDialog.cs', 'new[] { 0, 1, 2, 3, 8, 4, 5, 6, 7 }', 'native menus'),
+            ('Mac/SettingsView.swift', '"Gemini", ConnectedAssistants.section]', 'native menus'),
+            ('Mac/SettingsView.swift', '.lineLimit(item == ConnectedAssistants.section ? 2 : 1)', 'native menus'),
+            ('Windows/Views/WindowAppearance.cs', 'ApplyIcon(window, theme)', 'adaptive layout'),
+            ('Mac/ConnectedAssistants.swift', 'Ask which local or YouTube project to read', 'assistant prompts')):
+            self.mutated(path, token, '', message)
+
+    def test_analysis_prompt_and_stage_updates(self):
+        self.mutated('Windows/Views/SettingsDialog.Assistants.cs', 'Analyze This Video', '', 'matching controls')
+        self.mutated('Mac/ConnectedAssistants.swift','Copy and Translate','','matching controls')
+        self.mutated('Windows/Services/ConnectedAssistants.cs','Results translated and copied','','assistant consent')
+        for path, token in (
+            ('Mac/ContentView.swift','ConnectedAssistants.shared.analysisStatus(for: studio)'),
+            ('Mac/ConnectedAssistants.swift','case "analysis":'),
+            ('Windows/Services/ConnectedAssistants.cs','editor?.SetAssistantAnalysisStatus(text)'),
+            ('Windows/MainWindow.xaml.cs','internal void SetAssistantAnalysisStatus')):
+            self.mutated(path,token,'','analysis progress')
+
+    def test_assistant_project_choice_diagnostics_and_disclosure(self):
+        for path, token in (
+            ('Mac/ConnectedAssistants.swift', 'Editing and video processing require an open local video project.'),
+            ('Mac/ConnectedAssistants.swift', '"has_local":hasLocalEditor'),
+            ('Mac/ConnectedAssistants.swift', 'Self.source(project) != "local"'),
+            ('Windows/Services/ConnectedAssistants.cs', 'Editing and video processing require an open local video project.'),
+            ('Windows/Services/ConnectedAssistants.cs', 'has_local = HasLocalEditor'),
+            ('Windows/Services/ConnectedAssistants.cs', 'SourceKind(project) != "local"'),
+            ('Windows/Views/SettingsDialog.Assistants.cs', 'ListTools("All Projects", service.LibraryTools)'),
+            ('Mac/ConnectedAssistants.swift', 'toolList("All Projects", report.library_tools)'),
+            ('Mac/ConnectedAssistants.swift', 'DisclosureGroup(isExpanded: $toolsExpanded)'),
+            ('Mac/ConnectedAssistants.swift', 'if e.confirm_save != true'),
+            ('Mac/ConnectedAssistants.swift', 'DisclosureGroup(isExpanded: $promptsExpanded)'),
+            ('Mac/SettingsView.swift', '@State private var assistantPromptsExpanded = false'),
+            ('Windows/Services/ConnectedAssistants.cs', 'Activate(target, keep: session)'),
+            ('Windows/Views/SettingsDialog.Assistants.cs', 'service.CheckToolsAsync(install: !deleting, remove: deleting)'),
+            ('Windows/Views/SettingsDialog.Assistants.cs', 'SetDisclosureMenu(toolGroup, "MCP tools", "assistant-tools")'),
+            ('Windows/Views/SettingsDialog.Assistants.cs', 'SetDisclosureMenu(disclosure, suggestions, "assistant-prompts")'),
+            ('Windows/Views/SettingsDialog.Compact.cs', 'CompactGroup(storageAdvancedControls, "Diagnostics")')):
+            self.mutated(path, token, '', 'check assistant project choice')
+        self.mutated('Mac/SettingsView.swift', 'AssistantSettings.action("storage-check"', '', 'Storage diagnostics')
+
     def test_youtube_fetch_progress_is_separate_from_errors(self):
         path = 'Windows/Views/NewProjectDialog.cs'
         self.mutated(path, 'youtubeLoadingRing.IsActive = true;', '', 'YouTube fetch must show accessible progress')
@@ -226,6 +290,12 @@ class DesktopUILayoutParityTests(unittest.TestCase):
 
     def test_youtube_playback_controls(self):
         for path, marker in (
+            ("Mac/GeneratedContentDeletionView.swift", '"delete-select-all-types"'),
+            ("Windows/MainWindow.LanguageResults.cs", '"delete-select-all-types"'),
+            ("Mac/GeneratedContentDeletionView.swift", 'components.formUnion(contentKinds.filter { $0 != "narration" })'),
+            ("Windows/MainWindow.LanguageResults.cs", 'box.IsChecked = (string)box.Tag != "narration"'),
+            ("Mac/GeneratedContentDeletionView.swift", 'Button("Select All Content Types", systemImage: "checkmark.square", action: selectAllContentTypes)'),
+            ("Windows/MainWindow.LanguageResults.cs", 'selectTypesItem.Click += (_, _) => SelectAllContentTypes()'),
             ("Mac/GeneratedContentDeletionView.swift", '"delete-local-playback-video"'),
             ("Windows/MainWindow.LanguageResults.cs", '"delete-local-playback-video"'),
             ("Mac/GeneratedContentDeletionView.swift", '"delete-original-audio"'),

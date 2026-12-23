@@ -280,7 +280,7 @@ def validate_copy_languages(request, translating=False):
     return source, target
 
 
-def copy_results(p, request, translator=None):
+def copy_results(p, request, translator=None, *, translation_actor=None):
     """Validate all sources, then translate/duplicate without partial result writes."""
     source, target = validate_copy_languages(request, translating=translator is not None)
     kinds = request.get('kinds')
@@ -312,9 +312,16 @@ def copy_results(p, request, translator=None):
         if not data.get(PRIMARY[kind]):
             raise ValueError('The selected ' + kind + ' is empty.')
         sources.append((kind, r, data))
-    with capture_ai_provider() as processing:
-        if translator is not None:
+    processing = {}
+    if translator is not None:
+        if translation_actor is not None:
+            # A connected assistant already supplied the translations. Never
+            # use the app's provider or the process-wide provider capture here.
+            processing = translation_actor
             translator(sources, source, target)
+        else:
+            with capture_ai_provider() as processing:
+                translator(sources, source, target)
     made = []
     for kind, r, data in sources:
         new = record(proposed, kind, target, data)
@@ -420,6 +427,11 @@ def translate_payloads(sources, source, target, core, project=None):
             for name in list(row):
                 if name.startswith('audio'): row.pop(name, None)
             row.update(origin='ai', aiOriginalText=row[key])
+    finish_translation(sources)
+
+
+def finish_translation(sources):
+    """Discard source-language-only state for each translated alternative."""
     for kind, _, data in sources:
         for key in ('undoStack', 'redoStack', 'transcriptUndoStack', 'transcriptRedoStack', 'descriptionTimingAudit',
                     'importedADTranscript', 'narrationEngine', 'narrationVoice', 'summaryOriginSource', 'summaryOriginOverride'):

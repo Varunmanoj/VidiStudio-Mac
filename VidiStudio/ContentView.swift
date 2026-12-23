@@ -850,7 +850,10 @@ struct ProjectEditorWindow: View {
         editorContent
             .focusedSceneValue(\.newProjectHost, windowOwner)
             .announceProcessingStart(studio, usesGenerationIndicator: true)
-            .onChange(of: studio.selectedID) { _, _ in dismissedFileWarningProjectID = nil }
+            .onChange(of: studio.selectedID) { _, _ in
+                dismissedFileWarningProjectID = nil
+                ConnectedAssistants.shared.select(studio, libraryStudio, editorShortcutActions, windowOwner, focused: appearsActive)
+            }
             .onChange(of: currentFileWarning == nil) { _, healthy in
                 if healthy { dismissedFileWarningProjectID = nil }
             }
@@ -1115,6 +1118,7 @@ struct ProjectEditorWindow: View {
                 } else { studio.showingYouTubeDetails = true }
             }
             refreshFileIssues(for: projectID)
+            ConnectedAssistants.shared.select(studio, libraryStudio, editorShortcutActions, windowOwner)
             openProjects.open(projectID, name: studio.selected?.name ?? "Project", folder: studio.selected?.folder,
                               sourceTitle: studio.selected?.sourceTitle, owner: windowOwner, actions: editorShortcutActions)
         }
@@ -1155,7 +1159,10 @@ struct ProjectEditorWindow: View {
             refreshFileIssues(for: studio.selectedID ?? projectID)
         }
         .onChange(of: appearsActive) { _, active in
-            if active { refreshFileIssues(for: studio.selectedID ?? projectID) }
+            if active {
+                ConnectedAssistants.shared.select(studio, libraryStudio, editorShortcutActions, windowOwner)
+                refreshFileIssues(for: studio.selectedID ?? projectID)
+            }
         }
         .onChange(of: studio.selected?.accessibleProjectName) { _, _ in
             if let project = studio.selected {
@@ -1164,6 +1171,7 @@ struct ProjectEditorWindow: View {
             }
         }
         .onDisappear {
+            ConnectedAssistants.shared.close(windowOwner)
             editorShortcutActions.dismissFileWarning = nil
             openProjects.close(studio.selectedID ?? projectID, owner: windowOwner)
         }
@@ -3271,6 +3279,13 @@ struct ProjectEditor: View {
     private var editorPane: some View {
         VStack(spacing: 0) {
             processingControlBar
+            if !showsProjectStatusBar, let progress = ConnectedAssistants.shared.analysisStatus(for: studio) {
+                Text(progress)
+                    .font(.callout.weight(.semibold))
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 12).padding(.vertical, 6)
+                    .accessibilityIdentifier("assistant-analysis-progress")
+            }
             if project.hasDescriptionTimingIssues {
                 HStack(spacing: 10) {
                     Image(systemName: "exclamationmark.triangle.fill")

@@ -24,6 +24,7 @@ class DesktopMenuParity(unittest.TestCase):
         check = runpy.run_path(str(Path(__file__).resolve().parents[1] / 'script/contextual_menu_contract.py'))['check_processing_menu']
         check(self.mac, self.windows)
         for platform, token in (
+            (0, 'processingActions.run("assistant-settings")'),
             (0, 'processingActions.run("ai-provider-settings")'),
             (0, 'keyboardShortcut("h", modifiers: [.command, .option, .shift])'),
             (0, 'editor?.youtubeProject ?? allProjects?.project?.isYouTubeURLProject'),

@@ -82,13 +82,19 @@ def clear(root, project):
     return removed
 
 
+def metadata_expired(details, now=None):
+    """Share the same cached-response lifetime with read-only project views."""
+    now = time.time() if now is None else now
+    return now - details.get('fetchedAt', 0) >= 30 * 86400
+
+
 def expire(root, project, now=None):
     """Expire API response/source caches; saved editable transcript is project content."""
     now = time.time() if now is None else now
     removed = []
     changed = False
     details = project.get('youtubeMetadata')
-    if details and now - details.get('fetchedAt', 0) >= 30 * 86400:
+    if details and metadata_expired(details, now):
         project.pop('youtubeMetadata', None)
         changed = True
     source = project.get('youtubeCaptionSource')

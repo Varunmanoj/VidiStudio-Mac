@@ -33,7 +33,7 @@ GALLERY = {
     "Project": ["Open Selected Project", "Open Project in Finder", "AI Processing", "Analysis",
                 "?Open Project Configuration", "Rename Project…", "Move Project to Bin…"],
     "Help": ["VidiStudio Help", "VidiStudio Website"],
-    "Project/AI Processing": ["AI Provider Settings…", "Narration Settings…"],
+    "Project/AI Processing": ["AI Provider Settings…", "Connected AI Assistant (MCP)", "Narration Settings…"],
     "Project/Analysis": ["Analyze Video…", "Generate Video Details & Timeline Pictures", "Generate Transcript",
                          "Generate Summary", "Generate Audio Descriptions"],
     "View/Sort Projects": ["Last Opened", "Name (A–Z)", "Duration (Longest First)", "Type (Local, then YouTube)"],

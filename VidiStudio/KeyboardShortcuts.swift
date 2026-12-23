@@ -619,6 +619,9 @@ struct StudioCommands: Commands {
 
         func run(_ id: String) {
             switch id {
+            case "assistant-settings":
+                SettingsSectionRequest.request(ConnectedAssistants.section)
+                openSettings()
             case "ai-provider-settings":
                 SettingsSectionRequest.request("Gemini") // Existing internal identifier for AI.
                 openSettings()
@@ -1106,6 +1109,8 @@ struct StudioCommands: Commands {
                 Menu("AI Processing", systemImage: "cpu") {
                     Button("AI Provider Settings…", systemImage: "slider.horizontal.3") { processingActions.run("ai-provider-settings") }
                         .keyboardShortcut("p", modifiers: [.command, .option, .shift])
+                    Button("Connected AI Assistant (MCP)", systemImage: "link") { processingActions.run("assistant-settings") }
+                        .keyboardShortcut("m", modifiers: [.command, .option, .shift])
                     Button("Narration Settings…", systemImage: "speaker.wave.2") { processingActions.run("narration-settings") }
                         .keyboardShortcut("v", modifiers: [.command, .option, .shift])
                     if allProjects == nil {
@@ -1358,6 +1363,7 @@ struct ShortcutReferenceView: View {
                 Entry("Rename Selected Project", "Return (All Projects)"),
                 Entry("Settings", "Command + Comma"),
                 Entry("Open Project Settings", "Command + Shift + Comma (selected project or current editor)"),
+                Entry("Connected AI Assistant (MCP)", "Command + Option + Shift + M"),
                 Entry("AI Provider Settings", "Command + Option + Shift + P"),
                 Entry("Narration Settings", "Command + Option + Shift + V"),
                 Entry("VidiStudio Help", "Command + Option + Slash")

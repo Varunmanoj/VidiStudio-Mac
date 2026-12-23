@@ -103,6 +103,7 @@ struct SettingsView: View {
         return [requestedProject] + openProjects.projects.filter { $0.id != requestedProject.id }
     }
     @State private var soundPreview = SettingsSoundPreview()
+    @State private var assistantPromptsExpanded = false
     @State private var shortcutReferenceExpanded = false
     @State private var shortcutSearchQuery = ""
     @State private var shortcutSearchUsesExactKey = false
@@ -115,12 +116,12 @@ struct SettingsView: View {
     @State private var finderExtensionEnabled = FIFinderSyncController.isExtensionEnabled
     private var section: String { studio.settingsSection }
     private var sections: [String] {
-        var sections = ["Appearance", "Projects", "Narration", "Gemini"]
+        var sections = ["Appearance", "Projects", "Narration", "Gemini", ConnectedAssistants.section]
         if studio.settings.developerModeEnabled { sections.append("Developer prompts") }
         sections += ["Storage", "Help", "About"]
         return sections
     }
-    private let sectionIcons = [ "Appearance": "circle.lefthalf.filled", "Projects": "rectangle.stack", "Narration": "speaker.wave.2", "Gemini": "sparkles", "Developer prompts": "text.bubble", "Storage": "folder", "Help": "questionmark.circle", "About": "info.circle"]
+    private let sectionIcons = [ ConnectedAssistants.section: "link", "Appearance": "circle.lefthalf.filled", "Projects": "rectangle.stack", "Narration": "speaker.wave.2", "Gemini": "sparkles", "Developer prompts": "text.bubble", "Storage": "folder", "Help": "questionmark.circle", "About": "info.circle"]
     private let promptStageOrder = ["multilingual_media", "transcript", "youtube_transcript", "summary", "audio_descriptions", "screen_text", "youtube_screen_text", "text_rewrite", "tts_audio"]
     private func prompt(_ stage: String, _ key: String) -> Binding<String> {
         Binding(get: { studio.settings.prompts[stage]?[key] ?? "" }, set: { studio.settings.prompts[stage, default: [:]][key] = $0 })
@@ -128,6 +129,34 @@ struct SettingsView: View {
     private var interfaceAnimation: Animation? {
         reduceMotion ? nil : .smooth(duration: 0.22)
     }
+    private func developerPromptField(_ stage: String, _ key: String, _ label: String, height: CGFloat) -> some View {
+        let value = prompt(stage, key)
+        let name = "\(promptTitle(stage)) \(label)"
+        let copy = {
+            guard studio.settings.developerModeEnabled, !value.wrappedValue.isEmpty else { return }
+            let pasteboard = NSPasteboard.general
+            pasteboard.clearContents()
+            let copied = pasteboard.setString(value.wrappedValue, forType: .string)
+            AccessibilityNotification.Announcement(copied ? "\(name) copied" : "Could not copy \(name)").post()
+        }
+        return VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Text(label).font(.caption)
+                Spacer()
+                Button("Copy", systemImage: "doc.on.doc", action: copy)
+                    .accessibilityIdentifier("developer-copy-\(stage)-\(key)")
+                    .accessibilityLabel("Copy \(name)")
+                    .help("Copy \(name)")
+                    .contextMenu {
+                        Button("Copy \(name)", systemImage: "doc.on.doc", action: copy)
+                            .disabled(value.wrappedValue.isEmpty)
+                    }
+                    .disabled(value.wrappedValue.isEmpty)
+            }
+            TextEditor(text: value).frame(minHeight: height).accessibilityLabel(name)
+        }
+    }
+
     private func promptExpanded(_ stage: String) -> Binding<Bool> {
         Binding(
             get: { expandedPromptStages.contains(stage) },
@@ -203,6 +232,8 @@ struct SettingsView: View {
     private func settingsSectionLabel(_ item: String) -> some View {
         Label {
             Text(item == "Gemini" ? "AI" : item)
+                .lineLimit(item == ConnectedAssistants.section ? 2 : 1)
+                .fixedSize(horizontal: false, vertical: true)
         } icon: {
             Image(systemName: sectionIcons[item] ?? "gearshape")
                 .frame(width: 20, height: 20)
@@ -222,7 +253,7 @@ struct SettingsView: View {
                 .listStyle(.sidebar)
                 .tint(Color(nsColor: .controlAccentColor))
                 .navigationTitle("Settings")
-                .navigationSplitViewColumnWidth(min: 210, ideal: 240, max: 300)
+                .navigationSplitViewColumnWidth(min: 210, ideal: 260, max: 300)
         } detail: {
         Form {
             settingsSectionLabel(section)
@@ -285,7 +316,15 @@ struct SettingsView: View {
                     }
                 }
             }
-            if section == "Gemini" { GeminiAPISettingsView(studio: studio) }
+            if section == ConnectedAssistants.section { AssistantSettings(developerMode: studio.settings.developerModeEnabled, promptsExpanded: $assistantPromptsExpanded) }
+            if section == "Gemini" {
+                Section("Assistant processing") {
+                    AssistantSettings.action("assistant-settings", "Connected AI Assistant (MCP)", "link") {
+                        studio.settingsSection = ConnectedAssistants.section
+                    }
+                }
+                GeminiAPISettingsView(studio: studio)
+            }
             if section == "Narration" {
                 Section {
                     ProviderChoice(title: "Video source", id: "narration-source", value: $studio.voiceSettingsSource,
@@ -373,10 +412,8 @@ struct SettingsView: View {
                         promptTitle(stage),
                         isExpanded: promptExpanded(stage)
                     ) {
-                        Text("System instruction").font(.caption)
-                        TextEditor(text: prompt(stage, "system_instruction")).frame(minHeight: 90).accessibilityLabel("\(stage) system instruction")
-                        Text("User prompt").font(.caption)
-                        TextEditor(text: prompt(stage, "user_prompt")).frame(minHeight: 130).accessibilityLabel("\(stage) user prompt")
+                        developerPromptField(stage, "system_instruction", "System instruction", height: 90)
+                        developerPromptField(stage, "user_prompt", "User prompt", height: 130)
                     }
                     .animation(interfaceAnimation, value: expandedPromptStages.contains(stage))
                 }
@@ -421,28 +458,30 @@ struct SettingsView: View {
                                 .disabled(studio.busy)
                         }
                     }
-                }
-                HStack(spacing: 10) {
-                    Button("Check VidiStudio", systemImage: "checkmark.shield") { studio.checkEngine() }.disabled(studio.busy)
-                    switch studio.engineCheckStatus {
-                    case .unchecked:
-                        EmptyView()
-                    case .checking:
-                        ProgressView().controlSize(.small)
-                        Text("Checking…").foregroundStyle(.secondary)
-                    case .ready:
-                        Label("VidiStudio is ready", systemImage: "checkmark.circle.fill")
-                            .foregroundStyle(.green)
-                    case .failed:
-                        Label("VidiStudio needs attention", systemImage: "xmark.circle.fill")
+                    HStack(spacing: 10) {
+                        AssistantSettings.action("storage-check", "Check VidiStudio", "checkmark.shield", enabled: !studio.busy) {
+                            if studio.settings.developerModeEnabled { studio.checkEngine() }
+                        }
+                        switch studio.engineCheckStatus {
+                        case .unchecked:
+                            EmptyView()
+                        case .checking:
+                            ProgressView().controlSize(.small)
+                            Text("Checking…").foregroundStyle(.secondary)
+                        case .ready:
+                            Label("VidiStudio is ready", systemImage: "checkmark.circle.fill")
+                                .foregroundStyle(.green)
+                        case .failed:
+                            Label("VidiStudio needs attention", systemImage: "xmark.circle.fill")
+                                .foregroundStyle(.red)
+                        }
+                    }
+                    .accessibilityElement(children: .combine)
+                    if case .failed(let message) = studio.engineCheckStatus {
+                        Text(message)
+                            .font(.caption)
                             .foregroundStyle(.red)
                     }
-                }
-                .accessibilityElement(children: .combine)
-                if case .failed(let message) = studio.engineCheckStatus {
-                    Text(message)
-                        .font(.caption)
-                        .foregroundStyle(.red)
                 }
             } header: { Text("Local storage and tools").accessibilityAddTraits(.isHeader).accessibilityHeading(.h2) }
             }

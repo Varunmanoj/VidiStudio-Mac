@@ -1,5 +1,19 @@
 # Desktop menu contract
 
+## Connected AI Assistants
+
+Suggested prompts starts collapsed. Its first entry copies Analyze This Video. Its Copy button and icon-bearing menu invoke the same action. All eleven Copy actions, including Saved Results, Copy Results and Copy and Translate, expose the same accessible purpose and context action. Version and language approvals offer Deny and Allow Once with matching icon-bearing menu actions. Progress text is read-only in the editor and Settings. Existing Disconnect, Revoke All Connections and Clear Temporary Files actions use their original menus and end pending work.
+
+When several editors are open the assistant asks which one to use in chat.
+
+From All Projects and a project editor, Project → AI Processing → Connected AI Assistant (MCP) opens Settings → Connected AI Assistants, immediately after AI in the sidebar. It follows AI Provider Settings… and precedes Narration Settings…. The link icon and command ID `assistant-settings` identify the same destination in AI settings. Command+Option+Shift+M on Mac and Ctrl+Alt+Shift+M on Windows open it even when offline or disconnected. Opening this page never starts generation.
+
+Use matching icon-bearing context menus for install, update, retry, delete, confirmation, cancellation and each Copy action. Both disclosures have checked menu items.
+
+Closing the app ends all connections. Temporary media expires automatically.
+
+Deny, Allow Once and Allow for Session have icon-bearing menu equivalents in the active approval dialog. Deny takes initial focus. Escape or dismissal declines the request. These entries exist only during an approval. The Mac uses native alert button menus. Windows uses button flyouts inside a companion window. All Projects and the open editor list have independent consent. With multiple editors, each named save offers only Deny and Allow Once. See [the implementation and test guide](CONNECTED_ASSISTANTS.md).
+
 ## AI key and original audio context menus
 
 On a Gemini or OpenAI key row, Copy precedes Delete and names the provider. Copy needs a nonempty key. Delete uses the same confirmation as its trash button. On a visible access warning, AI Settings… opens the AI page and Dismiss API Key Warning permanently hides the warning across windows and restarts. In the YouTube original audio row, Choose Audio File… and Remove Selection follow file availability. The two radio groups expose the same checked playback and transcription choices through their context menus. Keyboard and pointer activation use the same guards and selections.
@@ -384,3 +398,11 @@ The row’s right-click menu groups Delete Segment… and Delete Segment Audio�
 OpenAI Speech rate, Pitch and Speech volume each use a native slider and a checked percentage context menu. Availability follows the OpenAI settings controls. The chosen value applies only to the current narration source profile.
 
 Restore Defaults sits beside Play Sample for the current narration provider and for the independent Summary voice. The button and its context menu share an action and refresh icon. The action applies to the current source and stops any active sample.
+
+### Choose What to Delete
+
+On Mac and Windows, Select All in Content types and its Select All Content Types context menu command use the same selection action. The keyboard-focusable button has the full spoken name. Full descriptions include audio and exclude the mutually exclusive audio-only choice. Language, saved result selections, optional exports and attachments remain separate. Review and confirmation still apply.
+
+### Developer prompt fields
+
+In Developer mode, expand a task in Developer prompts. The Copy button beside each field label and its context menu copy the current field text. Keyboard and screen-reader users get the task and field in the action name. Empty fields disable copying. Focus stays in the dialog and the app announces the result without reading out prompt content.

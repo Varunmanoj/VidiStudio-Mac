@@ -48,6 +48,7 @@ final class VidiStudioAppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        ConnectedAssistants.shared.launched()
         menus.refresh()
         textShortcutMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
             MainActor.assumeIsolated { Self.handleTextShortcut(event) }
@@ -57,6 +58,7 @@ final class VidiStudioAppDelegate: NSObject, NSApplicationDelegate {
         menus.refresh()
     }
     func applicationWillTerminate(_ notification: Notification) {
+        ConnectedAssistants.shared.stop()
         menus.stop()
         if let textShortcutMonitor { NSEvent.removeMonitor(textShortcutMonitor) }
     }
@@ -100,6 +102,7 @@ struct VidiStudioApp: App {
         NSWindow.allowsAutomaticWindowTabbing = false
         let library = StudioModel()
         _studio = State(initialValue: library)
+        ConnectedAssistants.shared.registerLibrary(library)
         library.refreshProviderCatalogsOnLaunch()
     }
     var body: some Scene {

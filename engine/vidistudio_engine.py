@@ -4,6 +4,22 @@ import argparse, contextlib, html, json, math, os, platform, plistlib, re, shuti
 import signal
 import queue
 import threading
+if __name__ == '__main__' and sys.argv[1:] in (['assistant-check'], ['assistant-install'], ['assistant-remove']):
+    import assistant_setup
+    assistant_setup.main(sys.argv[1] == 'assistant-install', sys.argv[1] == 'assistant-remove')
+    sys.exit(0)
+
+if __name__ == '__main__' and sys.argv[1:] == ['assistant-link']:
+    import assistant_transport
+    assistant_transport.relay()
+    sys.exit(0)
+
+# Keep stdio clean and avoid loading provider adapters in the client process.
+if __name__ == '__main__' and sys.argv[1:] == ['assistant-stdio']:
+    import assistant_stdio
+    assistant_stdio.main()
+    sys.exit(0)
+
 import network_activity
 import openai_adapter
 import openai_media
@@ -3597,6 +3613,9 @@ def main():
     emit('Complete',project=str(root),progress=1)
 
 if __name__=='__main__':
+    if len(sys.argv) == 3 and sys.argv[1] == 'assistant-broker':
+        import assistant_broker
+        sys.exit(assistant_broker.main(sys.modules[__name__], sys.argv[2]))
     signal.signal(signal.SIGTERM, cancel_processing)
     signal.signal(signal.SIGINT, cancel_processing)
     try: main()

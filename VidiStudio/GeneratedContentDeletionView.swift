@@ -67,6 +67,11 @@ struct GeneratedContentDeletionView: View {
     @State private var selection: Set<String> = []
     @State private var components: Set<String> = []
     @State private var exportPaths: Set<String> = []
+    private let contentKinds = ["transcript", "summary", "descriptions", "adAudio", "narration", "history", "thumbnails"]
+    private func selectAllContentTypes() {
+        components.remove("narration")
+        components.formUnion(contentKinds.filter { $0 != "narration" })
+    }
     private var results: [SavedLanguageResult] {
         project.savedLanguageResults.filter { result in
             (language == "all" || result.language == language) && (components.contains(result.kind)
@@ -99,8 +104,17 @@ struct GeneratedContentDeletionView: View {
             }.pickerStyle(.menu)
             ScrollView {
                 VStack(alignment: .leading, spacing: 10) {
-                    Text("Content types").font(.headline).accessibilityAddTraits(.isHeader).accessibilityHeading(.h2)
-                    ForEach(["transcript", "summary", "descriptions", "adAudio", "narration", "history", "thumbnails"], id: \.self) { kind in
+                    HStack {
+                        Text("Content types").font(.headline).accessibilityAddTraits(.isHeader).accessibilityHeading(.h2)
+                        Spacer()
+                        Button("Select All", systemImage: "checkmark.square", action: selectAllContentTypes)
+                            .accessibilityLabel("Select All Content Types")
+                            .accessibilityIdentifier("delete-select-all-types")
+                            .contextMenu {
+                                Button("Select All Content Types", systemImage: "checkmark.square", action: selectAllContentTypes)
+                            }
+                    }
+                    ForEach(contentKinds, id: \.self) { kind in
                         Toggle(deletionTitle(kind), isOn: componentMembership(kind))
 
                     }

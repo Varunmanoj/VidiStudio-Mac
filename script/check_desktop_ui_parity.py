@@ -4,10 +4,10 @@ import argparse
 import re
 from pathlib import Path
 
-MAC_FILES = ('AIKeyBanner.swift', 'AudioSources.swift', 'ProviderRouting.swift', 'OnlineRequirements.swift', 'AIModelDisplay.swift', 'StudioModel.swift', 'ProjectIntegrityView.swift', 'OpenAISettings.swift', 'ProcessingHistory.swift', 'ADOverviewView.swift', 'StudioHelp.swift', 'CreatedExportsView.swift', 'LanguageResults.swift', 'YouTubeService.swift', 'ContentView.swift', 'SettingsView.swift', 'ImportAssetsView.swift', 'ImportDecision.swift', 'ExportOptionsMenu.swift',
+MAC_FILES = ('ConnectedAssistants.swift', 'AIKeyBanner.swift', 'AudioSources.swift', 'ProviderRouting.swift', 'OnlineRequirements.swift', 'AIModelDisplay.swift', 'StudioModel.swift', 'ProjectIntegrityView.swift', 'OpenAISettings.swift', 'ProcessingHistory.swift', 'ADOverviewView.swift', 'StudioHelp.swift', 'CreatedExportsView.swift', 'LanguageResults.swift', 'YouTubeService.swift', 'ContentView.swift', 'SettingsView.swift', 'ImportAssetsView.swift', 'ImportDecision.swift', 'ExportOptionsMenu.swift',
              'GeminiAPISettingsView.swift', 'GeminiFilesBrowser.swift', 'SarvamVoiceSettingsView.swift', 'SystemVoiceCatalog.swift', 'PiperVoiceCatalog.swift', 'GeminiVoicePreview.swift', 'SarvamVoiceBrowser.swift', 'VoiceSampleSession.swift', 'AboutSettingsView.swift', 'KeyboardShortcuts.swift', 'ProjectBrowserPage.swift', 'ProjectGridView.swift',
              'ProjectSourcesSettingsView.swift', 'ProjectFilterSheet.swift', 'YouTubeViews.swift', 'YouTubeProjectPreview.swift', 'YouTubeInspectorInformationView.swift', 'GeneratedContentDeletionView.swift', 'VidiStudioApp.swift', 'SettingsWindowChrome.swift', 'NativeVideoPlayer.swift', 'PlaybackModel.swift')
-WIN_FILES = ('Services/ProviderRouting.cs', 'Services/OnlineRequirements.cs', 'MainWindow.BulkActions.cs', 'Models/ProjectVideoInformation.cs', 'Models/StudioProject.cs', 'Models/AIModelDisplay.cs', 'Models/ProcessingHistory.cs', 'MainWindow.Inspector.cs', 'ViewModels/StudioViewModel.cs', 'MainWindow.SegmentFilter.cs', 'MainWindow.Commands.cs', 'Views/SettingsDialog.OpenAI.cs', 'Views/SettingsDialog.Gemini.cs', 'Views/GeminiFilesBrowser.cs', 'Views/SettingsDialog.GeminiVoices.cs', 'Views/HelpWindow.xaml', 'Views/HelpWindow.xaml.cs', 'MainWindow.Presentation.cs', 'MainWindow.ProjectSettings.cs', 'MainWindow.LanguageResults.cs', 'Views/ImportAssetsDialog.cs', 'MainWindow.ImportDecision.cs', 'MainWindow.Accessibility.cs', 'MainWindow.xaml', 'Views/CompactDialogLayout.cs', 'Views/WindowAppearance.cs',
+WIN_FILES = ('Services/ConnectedAssistants.cs', 'Views/SettingsDialog.Assistants.cs', 'Services/ProviderRouting.cs', 'Services/OnlineRequirements.cs', 'MainWindow.BulkActions.cs', 'Models/ProjectVideoInformation.cs', 'Models/StudioProject.cs', 'Models/AIModelDisplay.cs', 'Models/ProcessingHistory.cs', 'MainWindow.Inspector.cs', 'ViewModels/StudioViewModel.cs', 'MainWindow.SegmentFilter.cs', 'MainWindow.Commands.cs', 'Views/SettingsDialog.OpenAI.cs', 'Views/SettingsDialog.Gemini.cs', 'Views/GeminiFilesBrowser.cs', 'Views/SettingsDialog.GeminiVoices.cs', 'Views/HelpWindow.xaml', 'Views/HelpWindow.xaml.cs', 'MainWindow.Presentation.cs', 'MainWindow.ProjectSettings.cs', 'MainWindow.LanguageResults.cs', 'Views/ImportAssetsDialog.cs', 'MainWindow.ImportDecision.cs', 'MainWindow.Accessibility.cs', 'MainWindow.xaml', 'Views/CompactDialogLayout.cs', 'Views/WindowAppearance.cs',
              'Views/SettingsDialog.Compact.cs', 'Views/SettingsDialog.Projects.cs', 'Views/SettingsDialog.Layout.cs', 'Views/SettingsDialog.Appearance.cs',
              'Views/SettingsDialog.ElevenLabs.cs', 'Views/SettingsDialog.SarvamBrowser.cs', 'Views/SettingsDialog.SpeechLayout.cs', 'MainWindow.DialogLayoutSmoke.cs', 'Views/SettingsDialog.cs', 'Views/SettingsDialog.Sarvam.cs', 'Views/PiperVoicesDialog.cs', 'Views/PiperDeleteVoicesDialog.cs', 'Services/VoiceSampleSession.cs', 'Views/SettingsDialog.Information.cs', 'MainWindow.Menus.cs',
              'Views/ProgressOverlay.xaml.cs', 'Views/ProgressOverlay.xaml', 'Views/NewProjectDialog.cs', 'Views/VideoBrowserSelection.cs', 'Views/ProjectSourcesSettingsControl.cs', 'MainWindow.YouTube.cs', 'MainWindow.xaml.cs', 'App.xaml.cs', 'Services/YouTubeService.cs', 'Views/ExportDialog.cs')
@@ -43,6 +43,65 @@ def swift_blocks(text, name):
 def validate(source):
     def require(path, token, reason):
         if token not in source[path]: raise ValueError(path + ': ' + reason)
+
+    # The connected-assistant settings and independent native approval surface.
+    mac, win = 'Mac/ConnectedAssistants.swift', 'Windows/Views/SettingsDialog.Assistants.cs'
+    for path in (mac, win):
+        for old in ('assistant-enable','assistant-clear','assistant-project','assistant-check','assistant-prepare','assistant-diagnostics'):
+            if '"'+old+'"' in source[path].split('struct AssistantSettings')[-1]:
+                raise ValueError('Removed assistant setting '+old)
+        for key in ('Plugin installed', 'Delete Plugin', 'MCP tools', 'Suggested prompts', 'Analyze This Video', 'Saved Results', 'Use my saved developer prompts and project language at each step.',
+                    'Use my saved Vidi Studio Transcript prompt', 'Use my saved Vidi Studio Summary prompt',
+                    'Use my saved Vidi Studio Audio Descriptions prompt', 'without timestamps or time ranges',
+                    'Copy Results', 'Copy and Translate', 'without opening an editor or generating anything', 'All Projects', 'Local video editor', 'assistant-delete',
+                    'assistant-tools', 'assistant-install', 'assistant-install-confirm', 'assistant-install-cancel', 'assistant-copy', 'assistant-prompts'):
+            require(path, key, 'Connected AI Assistants needs matching controls and names')
+    for path in (mac, 'Windows/Services/ConnectedAssistants.cs'):
+        for key in ('Deny', 'Allow Once', 'Allow for Session', 'Share All Projects list?',
+                    'Allow read-only access to ', 'library_target', 'library_approve', 'library_check', 'revoke_editors', 'Saved YouTube URL and video details',
+                    'Assistant identity unverified', '30 minutes', 'Results translated and copied', 'Project language selected', 'Version selected', 'operation', 'Awaiting authorization', 'assistant-remove', 'assistant-install', 'assistant-check', 'No installed copy detected'):
+            require(path, key, 'assistant consent needs complete choices and duration')
+    for path, tokens in (
+        (mac, ('ViewThatFits(in: .horizontal)', 'button.menu = menu',
+            '.contextMenu { Button(title, systemImage: icon, action: perform)', '.accessibilityLabel("Copy ',
+            'AccessibilityNotification.Announcement', 'Section("Plugin")', 'Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)')),
+        (win, ('CompactGroup(panel, "Plugin")', 'CompactActions(install, delete, retry)', 'button.ContextFlyout = menu',
+            'AutomationProperties.SetName(copy', 'service.Changed -= Refresh', 'VerifyAssistantControlsAsync',
+            'AutomationProperties.SetName(toolGroup', 'AutomationProperties.SetName(files', 'Microsoft.UI.Colors.Green')),
+        ('Windows/Views/SettingsDialog.cs', ('initialSection >= 9', 'case 8: BuildAssistants(panel);', 'new[] { 0, 1, 2, 3, 8, 4, 5, 6, 7 }',
+                                               'sectionList.ScrollIntoView(current)', 'viewer.ChangeView(offset, null, null, true)')),
+        ('Mac/SettingsView.swift', ('if section == ConnectedAssistants.section { AssistantSettings(developerMode: studio.settings.developerModeEnabled, promptsExpanded: $assistantPromptsExpanded)', '"Gemini", ConnectedAssistants.section]',
+                                    '.lineLimit(item == ConnectedAssistants.section ? 2 : 1)')),
+        ('Windows/Views/WindowAppearance.cs', ('ApplyIcon(window, theme)', 'ElementTheme.Dark ? "AppIconDark.ico"'))):
+        for token in tokens:
+            require(path, token, 'assistant settings need native menus, accessibility and adaptive layout')
+    for path, tokens in (
+        (mac, ('.help("Delete Plugin")', '.labelStyle(.iconOnly)', '.foregroundStyle(.red)', 'LazyVGrid(columns: [column, column]', 'assistantGrid(Self.prompts.count)', 'assistantGrid(names.count)', 'Editing and video processing require an open local video project.', 'hasLocalEditor ? report.tools : report.gallery',
+               '"has_local":hasLocalEditor', '"active_local":activeLocal', 'toolList("All Projects", report.library_tools)',
+               'Self.source(project) != "local"', 'DisclosureGroup(isExpanded: $toolsExpanded)', 'DisclosureGroup(isExpanded: $promptsExpanded)',
+               'Toggle("Suggested prompts", systemImage: "text.bubble", isOn: $promptsExpanded)',
+               'service.checkTools(install: !deleting, remove: deleting)', 'if e.confirm_save != true', 'Share open projects list?')),
+        ('Mac/SettingsView.swift', ('@State private var assistantPromptsExpanded = false', 'developerPromptField(stage, "system_instruction"', 'developerPromptField(stage, "user_prompt"', 'pasteboard.setString(value.wrappedValue', 'Button("Copy \\(name)", systemImage: "doc.on.doc", action: copy)')),
+        (win, ('SystemFillColorCriticalBrush', 'ToolTipService.SetToolTip(delete, "Delete Plugin")', 'Grid.SetColumn(cell, index % 2)', 'AddCell(prompts, entry)', 'AddCell(grid, Value', 'ListTools("All Projects", service.LibraryTools)', 'SetDisclosureMenu(disclosure, suggestions, "assistant-prompts")',
+               'IsExpanded = assistantPromptsExpanded', 'SetDisclosureMenu(toolGroup, "MCP tools", "assistant-tools")',
+               'service.CheckToolsAsync(install: !deleting, remove: deleting)')),
+        ('Windows/Services/ConnectedAssistants.cs', ('Editing and video processing require an open local video project.', 'HasLocalEditor ? toolCount : galleryCount',
+               'has_local = HasLocalEditor', 'active_local = ActiveLocal', 'SourceKind(project) != "local"', 'Share open projects list?', 'confirmSave ? SettingsDialog.CompactActions(deny, once)', 'Activate(target, keep: session)')),
+        ('Windows/Views/SettingsDialog.Compact.cs', ('AssistantCopy(field.Text)', 'if (!DeveloperModeEnabled || field.Text.Length == 0) return;', 'SettingsActionButton("developer-copy-"', 'CompactGroup(storageAdvancedControls, "Diagnostics")', 'if (!DeveloperModeEnabled) return;'))):
+        for token in tokens:
+            require(path, token, 'check assistant project choice, developer diagnostics and collapsed prompts')
+    for path, tokens in (
+        (mac, ('case "analysis":', 'analysisUpdate(e)', 'if let analysisMessage', 'analysisRunning = e.state == "running"')),
+        ('Mac/ContentView.swift', ('ConnectedAssistants.shared.analysisStatus(for: studio)', 'assistant-analysis-progress')),
+        ('Windows/Services/ConnectedAssistants.cs', ('case "analysis":', 'AnalysisUpdate(data)', 'editor?.SetAssistantAnalysisStatus(text)')),
+        ('Windows/MainWindow.xaml.cs', ('internal void SetAssistantAnalysisStatus', 'assistantStage ?? (editorBusy', 'assistantStage != null ? Visibility.Visible')),
+        ('Windows/MainWindow.xaml', ('x:Name="StatusStageTitle" TextWrapping="Wrap"',))):
+        for token in tokens:
+            require(path,token,'keep analysis progress in the selected editor')
+    if not any('AssistantSettings.action("storage-check"' in block for block in swift_blocks(source['Mac/SettingsView.swift'], r'if studio\.settings\.developerModeEnabled')):
+        raise ValueError('Mac Storage diagnostics must require Developer mode')
+    if re.findall(r'\("([^"]+)", "([^"]+)"\),?', source[mac].split('static let prompts = [')[1].split(']')[0]) != re.findall(r'\("([^"]+)", "([^"]+)"\),?', source[win].split('AssistantPrompts =')[1].split('];')[0]):
+        raise ValueError('assistant prompts must match across platforms')
 
     require('Mac/ContentView.swift', 'ProgressView("Fetching video details…")', 'YouTube fetch progress must remain visible on Mac')
     picker = 'Windows/Views/NewProjectDialog.cs'
@@ -396,6 +455,12 @@ def validate(source):
     for path, token in (
         ("Mac/YouTubeInspectorInformationView.swift", '"Replace Local Playback Video…" : "Choose Local Playback Video…"'),
         ("Windows/MainWindow.xaml", 'x:Name="ChoosePrivatePlaybackVideo"'),
+        ("Mac/GeneratedContentDeletionView.swift", '"delete-select-all-types"'),
+        ("Windows/MainWindow.LanguageResults.cs", '"delete-select-all-types"'),
+        ("Mac/GeneratedContentDeletionView.swift", 'components.formUnion(contentKinds.filter { $0 != "narration" })'),
+        ("Windows/MainWindow.LanguageResults.cs", 'box.IsChecked = (string)box.Tag != "narration"'),
+        ("Mac/GeneratedContentDeletionView.swift", 'Button("Select All Content Types", systemImage: "checkmark.square", action: selectAllContentTypes)'),
+        ("Windows/MainWindow.LanguageResults.cs", 'selectTypesItem.Click += (_, _) => SelectAllContentTypes()'),
         ("Mac/GeneratedContentDeletionView.swift", '"delete-local-playback-video"'),
         ("Windows/MainWindow.LanguageResults.cs", '"delete-local-playback-video"'),
         ("Mac/GeneratedContentDeletionView.swift", '"delete-original-audio"'),
