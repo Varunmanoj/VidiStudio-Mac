@@ -2,19 +2,31 @@
 
 Implementation and local test guide for Vidi Studio 1.0.577, Mac build 577, Windows package 1.0.577.0 and plugin 1.3.2. Checked 23 December 2026.
 
-## Connect ChatGPT Desktop
+## ChatGPT Desktop setup
 
-The app starts local MCP at launch. Quitting the app ends tool access. An installed plugin alone grants no project permissions.
+The **Desktop only** plugin connects ChatGPT Desktop to Vidi Studio on the same Mac or Windows PC. Use Vidi Studio 1.0.575 or later with a compatible plugin and a workspace that allows local plugins. The local tools are available in eligible desktop conversations. ChatGPT web and mobile cannot use those tools.
 
-1. Open Vidi Studio. In Settings, choose **Connected AI Assistants** immediately after **AI**. You can also choose **Project → AI Processing → Connected AI Assistant (MCP)** in All Projects or the editor. Press **Command+Option+Shift+M** on Mac or **Ctrl+Alt+Shift+M** on Windows.
-2. Choose **Install Local Plugin** or **Update Local Plugin** and confirm. The app adds nine skills and tries the bundled ChatGPT Desktop installer. A green check identifies local installation. If prompted, finish in ChatGPT.
-3. Fully quit and reopen ChatGPT Desktop. In **Plugins Directory** select your personal marketplace as the source. A new one is called **Vidi Studio Local**. A pre-existing one keeps its name. Find **Vidi Studio** and install or enable it. See [OpenAI’s local marketplace instructions](https://developers.openai.com/plugins/build/plugins).
-4. Expand **MCP tools** to browse All Projects and Local video editor tools.
-5. In ChatGPT Desktop start a **local** Work or Codex conversation with the plugin enabled. Choose a model that supports the media you need. Mention Vidi Studio. First ask “Is Vidi Studio connected, and is an editor open? Don’t read any project names or content.” If a client caches a previous list, refresh or re-enable the plugin and start a new local chat. A workspace policy can disable local plugins.
-6. Try “List my Vidi Studio projects by name and source.” Return to Vidi Studio for the consent dialog. Use **Deny** to test refusal, or **Allow Once** to share those names and source types. You can keep all editors closed. To read saved results, name the local or YouTube project and approve the separate read-only request. Open its editor only for changes or processing.
-7. Expand **Suggested prompts** and copy any of eleven examples. To remove the plugin choose **Delete Plugin** and confirm. This ends current access and preserves saved projects.
+### Install through Vidi Studio Settings
 
-**To test with a separate local marketplace**, extract the entire `VidiStudio-1.3.2-Desktop-Local.zip` into a writable folder, preserving its hidden `.agents` folder and executable permissions. Open the extracted root as a local project in the desktop client, then restart the client and choose its local marketplace. Choose one installation route. The *Plugin.zip* file has the directory submission layout. The *Local.zip* file adds a marketplace. Neither requires a web connector, URL, tunnel or developer API key.
+1. Open **Settings → Connected AI Assistants**. You can also use **Project → AI Processing → Connected AI Assistant (MCP)**, **Command+Option+Shift+M** on Mac or **Ctrl+Alt+Shift+M** on Windows.
+2. Choose **Install Local Plugin** or **Update Local Plugin** and confirm. The checkmark and status text show that Vidi Studio detected an installed copy.
+3. Quit and reopen ChatGPT Desktop. Open **Plugins** (Plugins Directory), select your personal marketplace and select **Vidi Studio → Install** if prompted. A new marketplace is called **Vidi Studio Local**. An existing personal marketplace keeps its name. Make sure the plugin is enabled.
+
+### Install manually in ChatGPT Desktop
+
+1. Open **Plugins** and search for **Vidi Studio**. If your directory offers the **Desktop only** listing, open it and choose **Install**.
+2. If you have the Vidi Studio `Desktop-Local.zip` marketplace package, extract the entire ZIP and keep its hidden `.agents` folder and executable permissions. Open the extracted root containing both `.agents` and `plugins` as a **local project** in ChatGPT Desktop. The separate `Plugin.zip` archive is for directory submission.
+3. For the extracted package, quit and reopen ChatGPT Desktop. In **Plugins**, select the project's **Vidi Studio Local** marketplace and choose **Vidi Studio → Install**. Keep the extracted folder. If neither the listing nor the local marketplace package is available, install from Vidi Studio Settings.
+
+See [OpenAI’s local marketplace guide](https://developers.openai.com/plugins/build/plugins) for marketplace setup.
+
+### Connect and check access
+
+1. Keep Vidi Studio running and start a **local Work or Codex** conversation in ChatGPT Desktop. If you used the ZIP, start the conversation in the extracted local project. Mention the enabled **Vidi Studio** plugin. There is no API key or server URL to enter.
+2. Ask “Is Vidi Studio connected? Don’t read project names or content.” Next, try “List my Vidi Studio projects by name and source” and approve the request in Vidi Studio. All editors can stay closed. Reading saved results requires a separate approval for the selected project.
+3. If the plugin is missing, check the marketplace, workspace and plugin permissions. If it is installed but its tools are unavailable, check that Vidi Studio is running, refresh or re-enable the plugin and start a new local chat.
+
+In Vidi Studio Settings, expand **MCP tools** to browse the available tools or **Suggested prompts** to copy an example. Choose **Delete Plugin** and confirm to remove the Settings-installed copy. Quitting Vidi Studio ends active tool access. Saved projects remain on your computer.
 
 ## Availability and project selection
 
