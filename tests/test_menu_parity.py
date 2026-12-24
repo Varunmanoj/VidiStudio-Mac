@@ -31,6 +31,8 @@ class DesktopMenuParity(unittest.TestCase):
             (1, 'ShowSettingsSectionAsync(2, ProjectManagementTarget())'),
             (1, 'Ctrl+Alt+Shift+P'),
             (1, 'if (id == "show-processing-history") return desktopEditorVisible && Model.Project != null'),
+            (0, '.disabled(processingModel?.canCancelCurrentOperation != true)'),
+            (1, 'if (id == "cancel-processing") return Model.CanCancelProcessing;'),
         ):
             sources = [self.mac, self.windows]
             with self.subTest(platform=platform, token=token):

@@ -88,6 +88,20 @@ import Foundation
               project.name == "MCP Sample", project.folder?.path.hasPrefix(home.path + "/") == true else {
             throw Failure("The temporary library must contain exactly one synthetic video.")
         }
+        guard !studio.showsProcessingCancel else { throw Failure("Idle processing controls were visible.") }
+        studio.execute("doctor")
+        guard studio.showsProcessingCancel, studio.canCancelCurrentOperation else {
+            throw Failure("Processing controls did not become available.")
+        }
+        studio.cancelCurrentOperation()
+        guard studio.cancellationRequested, !studio.canCancelCurrentOperation else {
+            throw Failure("Cancel Processing did not disable repeat requests.")
+        }
+        try await wait("the engine to exit after cancellation") { !studio.busy }
+        guard !studio.showsProcessingCancel, studio.message == "Operation cancelled." else {
+            throw Failure("Processing controls did not return to idle.")
+        }
+        log("Verified native processing start, cancellation and idle state.")
         let service = ConnectedAssistants()
         // macOS can reuse the test executable's preferences across temporary homes.
         service.resetPermissions()
@@ -172,7 +186,7 @@ import Foundation
         studio.projects[0].sourceType = "youtube"
         service.select(studio, studio, actions, owner)
         try await Task.sleep(for: .milliseconds(300))
-        let unsupported = "Only local video projects support editing and video processing."
+        let unsupported = "Choose a local video or a YouTube project with a valid Local Playback Video in All Projects."
         let unavailable = try await request("get_connection_status")
         let denied = try await request("get_active_project_context", denied: true)
         guard (unavailable["message"] as? String)?.contains("YouTube projects are readable") == true,
@@ -200,6 +214,26 @@ import Foundation
               yt["local_media"] as? Bool == false, try Data(contentsOf: manifest) == savedLink else {
             throw Failure("Failed to read saved YouTube details.")
         }
+        let relative = "playback/" + String(repeating: "a", count: 32) + ".mp4"
+        let file = project.folder!.appendingPathComponent(relative)
+        try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try FileManager.default.copyItem(at: project.folder!.appendingPathComponent(project.source), to: file)
+        let playbackCopy = YouTubePlaybackVideo(path: relative, thumbnail: "", sourceName: "Local sample.mp4",
+                                        duration: project.duration, useYouTubePlayer: true, hasAudio: true)
+        studio.projects[0].youtubePlaybackVideo = playbackCopy
+        snapshot["youtubePlaybackVideo"] = try JSONSerialization.jsonObject(with: JSONEncoder().encode(playbackCopy))
+        let attached = try JSONSerialization.data(withJSONObject: snapshot)
+        try attached.write(to: manifest, options: .atomic)
+        let check = try await request("check_local_playback_video", ["library_project_id":youtubeID],
+                                      decision:"Allow Once", scope:"Project details", title:"Allow read-only access to MCP Sample, YouTube video?")
+        let access = try await request("get_active_project_context", ["library_project_id":youtubeID],
+                                       decision:"Allow Once", scope:"Project details", title:"Allow access to MCP Sample, YouTube video?")
+        guard check["local_video_name"] as? String == playbackCopy.sourceName,
+              check["processing_supported"] as? Bool == true, access["source_type"] as? String == "youtube",
+              access["local_media"] as? Bool == true, try Data(contentsOf: manifest) == attached else {
+            throw Failure("Local playback check or context changed the YouTube fixture.")
+        }
+        log("Verified YouTube playback check and authorized context with embedded player selected.")
         try beforeRead.write(to: manifest, options: .atomic)
         service.revokeAll()
         studio.projects = eligible

@@ -452,3 +452,16 @@ def check_processing_menu(mac, windows):
                           (windows, 'case "ai-provider-settings": await ShowSettingsSectionAsync(3)')):
         if token not in source:
             raise ValueError("AI Processing source or editor scope " + token)
+    for source, token in (
+        (mac, 'browser?.editorModel ?? browser?.listModel'),
+        (m, 'if processingModel?.showsProcessingCancel == true'),
+        (m, 'Button("Cancel Processing", systemImage: "stop.circle") { processingModel?.cancelCurrentOperation() }'),
+        (m, '.disabled(processingModel?.canCancelCurrentOperation != true)'),
+        (w, 'Command("show-processing-history"), Command("cancel-processing")'),
+        (windows, '"cancel-processing" => "Cancel Processing"'),
+        (windows, 'if (id == "cancel-processing") return Model.ShowsProcessingCancel;'),
+        (windows, 'if (id == "cancel-processing") return Model.CanCancelProcessing;'),
+        (windows, 'case "cancel-processing": Model.Cancel(); break;'),
+    ):
+        if token not in source:
+            raise ValueError("AI Processing cancellation " + token)

@@ -53,12 +53,12 @@ def validate(source):
         for key in ('Plugin installed', 'Delete Plugin', 'MCP tools', 'Suggested prompts', 'Analyze This Video', 'Saved Results', 'Use my saved developer prompts and project language at each step.',
                     'Use my saved Vidi Studio Transcript prompt', 'Use my saved Vidi Studio Summary prompt',
                     'Use my saved Vidi Studio Audio Descriptions prompt', 'without timestamps or time ranges',
-                    'Copy Results', 'Copy and Translate', 'without opening an editor or generating anything', 'All Projects', 'Local video projects', 'assistant-delete',
+                    'Copy Results', 'Copy and Translate', 'without opening an editor or generating anything', 'All Projects', 'Projects with local video', 'assistant-delete',
                     'assistant-reset-permissions', 'Reset Assistant Permissions', 'assistant-tools', 'assistant-install', 'assistant-install-confirm', 'assistant-install-cancel', 'assistant-copy', 'assistant-prompts'):
             require(path, key, 'Connected AI Assistants needs matching controls and names')
     for path in (mac, 'Windows/Services/ConnectedAssistants.cs'):
         for key in ('Deny', 'Allow Once', 'Allow for Session', 'Always Allow', 'all local assistants across projects', 'Share All Projects list?',
-                    'Allow read-only access to ', 'library_target', 'library_approve', 'library_check', 'revoke_editors', 'Saved YouTube URL and video details',
+                    'Allow read-only access to ', 'library_target', 'local_playback', 'library_approve', 'library_check', 'revoke_editors', 'Saved YouTube URL and video details',
                     'Assistant identity unverified', '30 minutes', 'Results translated and copied', 'Project language selected', 'Version selected', 'operation', 'Awaiting authorization', 'assistant-remove', 'assistant-install', 'assistant-check', 'No installed copy detected'):
             require(path, key, 'assistant consent needs complete choices and duration')
     for path, tokens in (
@@ -76,17 +76,17 @@ def validate(source):
         for token in tokens:
             require(path, token, 'assistant settings need native menus, accessibility and adaptive layout')
     for path, tokens in (
-        (mac, ('.help("Delete Plugin")', '.labelStyle(.iconOnly)', '.foregroundStyle(.red)', 'LazyVGrid(columns: [column, column]', 'assistantGrid(Self.prompts.count)', 'toolRow("Tool", "Description")', 'toolRow(display, description)', 'tool_descriptions[name]', 'Button("Copy Tool Name", systemImage: "doc.on.doc", action: copyName)', '.accessibilityIdentifier("assistant-tool-" + name)', 'Only local video projects support editing and video processing.', 'ready ? report.tools : 0',
+        (mac, ('.help("Delete Plugin")', '.labelStyle(.iconOnly)', '.foregroundStyle(.red)', 'LazyVGrid(columns: [column, column]', 'assistantGrid(Self.prompts.count)', 'toolRow("Tool", "Description")', 'toolRow(display, description)', 'tool_descriptions[name]', 'Button("Copy Tool Name", systemImage: "doc.on.doc", action: copyName)', '.accessibilityIdentifier("assistant-tool-" + name)', 'Choose a local video or a YouTube project with a valid Local Playback Video in All Projects.', 'ready ? report.tools : 0',
                '"has_local":hasLocalEditor', '"active_local":activeLocal', 'toolList("All Projects", report.library_tools)',
                'Self.source(project) != "local"', 'DisclosureGroup(isExpanded: $toolsExpanded)', 'DisclosureGroup(isExpanded: $promptsExpanded)',
                'Toggle("Suggested prompts", systemImage: "text.bubble", isOn: $promptsExpanded)',
-               'service.checkTools(install: !deleting, remove: deleting)', 'if e.confirm_save != true', 'Share open projects list?')),
+               'service.checkTools(install: !deleting, remove: deleting)', 'if !oneTime', 'Share open projects list?')),
         ('Mac/SettingsView.swift', ('@State private var assistantPromptsExpanded = false', 'developerPromptField(stage, "system_instruction"', 'developerPromptField(stage, "user_prompt"', 'pasteboard.setString(value.wrappedValue', 'Button("Copy \\(name)", systemImage: "doc.on.doc", action: copy)')),
         (win, ('SystemFillColorCriticalBrush', 'ToolTipService.SetToolTip(delete, "Delete Plugin")', 'Grid.SetColumn(cell, index % 2)', 'AddCell(prompts, entry)', 'Row("Tool", "Description")', 'button.Content = Row(display, description)', 'service.ToolDescriptions[name]', 'SettingsActionButton("assistant-tool-" + name, "Copy Tool Name"', '() => AssistantCopy(name)', 'ListTools("All Projects", service.LibraryTools)', 'SetDisclosureMenu(disclosure, suggestions, "assistant-prompts")',
                'IsExpanded = assistantPromptsExpanded', 'SetDisclosureMenu(toolGroup, "MCP tools", "assistant-tools")',
                'service.CheckToolsAsync(install: !deleting, remove: deleting)')),
-        ('Windows/Services/ConnectedAssistants.cs', ('Only local video projects support editing and video processing.', 'Ready ? toolCount : 0',
-               'has_local = HasLocalEditor', 'active_local = ActiveLocal', 'SourceKind(project) != "local"', 'Share open projects list?', 'confirmSave ? SettingsDialog.CompactActions(deny, once)', 'Activate(target, keep: session)')),
+        ('Windows/Services/ConnectedAssistants.cs', ('Choose a local video or a YouTube project with a valid Local Playback Video in All Projects.', 'Ready ? toolCount : 0',
+               'has_local = HasLocalEditor', 'active_local = ActiveLocal', 'SourceKind(project) != "local"', 'Share open projects list?', 'oneTime ? SettingsDialog.CompactActions(deny, once)', 'Activate(target, keep: session)')),
         ('Windows/Views/SettingsDialog.Compact.cs', ('AssistantCopy(field.Text)', 'if (!DeveloperModeEnabled || field.Text.Length == 0) return;', 'SettingsActionButton("developer-copy-"', 'CompactGroup(storageAdvancedControls, "Diagnostics")', 'if (!DeveloperModeEnabled) return;'))):
         for token in tokens:
             require(path, token, 'check assistant project choice, developer diagnostics and collapsed prompts')
@@ -98,6 +98,14 @@ def validate(source):
         ('Windows/MainWindow.xaml', ('x:Name="StatusStageTitle" TextWrapping="Wrap"',))):
         for token in tokens:
             require(path,token,'keep analysis progress in the selected editor')
+    for path, tokens in (
+        ('Mac/ContentView.swift', ('.accessibilityIdentifier("cancel-processing")', '.disabled(!studio.canCancelCurrentOperation)')),
+        ('Mac/StudioModel.swift', ('for await _ in exit.stream', 'VIDISTUDIO_CANCEL_FILE')),
+        ('Windows/MainWindow.xaml', ('AutomationProperties.AutomationId="cancel-processing"',)),
+        ('Windows/MainWindow.xaml.cs', ('CancelProcessingButton.IsEnabled = CanRunDesktopCommand("cancel-processing")',)),
+    ):
+        for token in tokens:
+            require(path, token, 'processing cancellation needs responsive accessible controls')
     if not any('AssistantSettings.action("storage-check"' in block for block in swift_blocks(source['Mac/SettingsView.swift'], r'if studio\.settings\.developerModeEnabled')):
         raise ValueError('Mac Storage diagnostics must require Developer mode')
     if re.findall(r'\("([^"]+)", "([^"]+)"\),?', source[mac].split('static let prompts = [')[1].split(']')[0]) != re.findall(r'\("([^"]+)", "([^"]+)"\),?', source[win].split('AssistantPrompts =')[1].split('];')[0]):

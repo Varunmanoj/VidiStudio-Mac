@@ -43,7 +43,7 @@ import AppKit
                         if !service.checking && service.toolReport != nil { break }
                     }
                     precondition(!service.ready && service.project == nil)
-                    guard let report = service.toolReport, report.tools == 42, report.gallery == 17,
+                    guard let report = service.toolReport, report.tools == 45, report.gallery == 21,
                           AssistantSettings.prompts.count == 11, AssistantSettings.prompts.first?.0 == "Analyze This Video" else {
                         throw Failure("Missing packaged tool check.")
                     }
@@ -73,8 +73,8 @@ import AppKit
                     }
                     visit(host)
                     let expected = [service.toolStatus]
-                    precondition(report.library_tools.count == 17 && report.editor_tools.count == 25)
-                    precondition(report.library_tools.contains("check_openai_media_models") && report.library_tools.contains("get_project_details") &&
+                    precondition(report.library_tools.count == 21 && report.editor_tools.count == 24)
+                    precondition(report.library_tools.contains("check_openai_media_models") && report.library_tools.contains("compress_video_for_attachment") && report.library_tools.contains("get_project_details") &&
                                  report.library_tools.contains("get_transcript") &&
                                  report.editor_tools.contains("save_generated_summary"))
                     var frames: [NSRect] = []

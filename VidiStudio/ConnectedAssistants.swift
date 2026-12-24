@@ -25,7 +25,7 @@ final class ConnectedAssistants {
     static func permissionNames(_ keys: [String]) -> String {
         let names = ["open_projects":"Open project names and source types", "projects":"All project names and source types", "youtube_details":"Saved YouTube URL and video details", "prompts":"Developer prompts for video analysis", "metadata":"Project details and preferences", "audio":"Audio", "video":"Video",
                      "transcript":"Transcript", "frames":"Frames", "write":"Save new versions or change the selected result",
-                     "results":"Descriptions, summary and screen text"]
+                     "results":"Descriptions, summary and screen text", "attachment":"Create a temporary local video attachment"]
         return keys.compactMap { names[$0] }.joined(separator: ", ")
     }
     // Only the native prompt can remember permissions. Never persist handles,
@@ -194,19 +194,22 @@ final class ConnectedAssistants {
             return
         }
         let editing = e.event == "check" || e.event == "approve"
-        if editing && entry.source != "local" {
+        if editing && entry.source != "local" && !(entry.source == "youtube" && entry.project.localYouTubePlaybackURL != nil) {
             send(["reply":request, "choice":"unsupported"])
             return
         }
         func available() -> Bool {
             guard editing else { return true }
             return library?.busy == false && editors.filter { $0.folder == folder }.allSatisfy {
-                $0.projectID == entry.project.id && $0.available && $0.project.map(Self.source) == "local"
+                $0.projectID == entry.project.id && $0.available && $0.project.map(Self.source) == entry.source
             }
         }
-        let allowed: Set<String> = ["metadata", "transcript", "results", entry.source == "youtube" ? "youtube_details" : "prompts"]
+        var allowed: Set<String> = ["metadata", "transcript", "results", "prompts"]
+        if entry.source == "youtube" { allowed.insert("youtube_details") }
+        let attachment = e.event == "library_approve" && e.tool == "compress_video_for_attachment"
+            && e.permissions == ["attachment"]
         guard approval == nil, e.target == nil, available(),
-              editing || (e.confirm_save != true && Set(e.permissions ?? []).isSubset(of: allowed)) else {
+              editing || (e.confirm_save != true && (attachment || Set(e.permissions ?? []).isSubset(of: allowed))) else {
             send(["reply":request, "choice":"deny"])
             return
         }
@@ -265,7 +268,7 @@ final class ConnectedAssistants {
     private var hasLocalEditor: Bool { editors.contains { $0.project.map { Self.source($0) == "local" } == true } }
     private var activeLocal: Bool { project.map { Self.source($0) == "local" } == true }
     var mediaStatus: String {
-        if project != nil && !activeLocal { return "Only local video projects support editing and video processing." }
+        if project != nil && !activeLocal { return "Choose a local video or a YouTube project with a valid Local Playback Video in All Projects." }
         return canPrepare ? "Local video, audio and frames" : "Unavailable"
     }
     var canPrepare: Bool { ready && available && activeLocal }
@@ -454,8 +457,9 @@ final class ConnectedAssistants {
                 send(["reply":request, "choice":choice, "projects":page, "total":listed.count])
             } else {
                 let listed = libraryEntries()
-                let page = listed.dropFirst(offset).prefix(limit).map {
-                    ["name":$0.project.name, "source_type":$0.source, "target":$0.token, "label":$0.label]
+                let page: [[String: Any]] = listed.dropFirst(offset).prefix(limit).map {
+                    ["name":$0.project.name, "source_type":$0.source, "target":$0.token, "label":$0.label,
+                     "local_playback":$0.project.localYouTubePlaybackURL != nil]
                 }
                 send(["reply":request, "choice":choice, "projects":page, "total":listed.count])
             }
@@ -492,7 +496,9 @@ final class ConnectedAssistants {
     private func confirm(_ e: Event, _ project: StudioProject?, libraryLabel: String? = nil) -> String {
         let requested = Set(e.permissions ?? [])
         guard !requested.isEmpty, requested.allSatisfy({ !Self.permissionNames([$0]).isEmpty }) else { return "deny" }
-        let missing = e.confirm_save == true ? requested : requested.subtracting(remembered)
+        let attachment = e.tool == "compress_video_for_attachment" && requested == ["attachment"]
+        let oneTime = e.confirm_save == true || attachment
+        let missing = oneTime ? requested : requested.subtracting(remembered)
         if missing.isEmpty { return "session" }
         let alert = NSAlert()
         approval = alert
@@ -500,7 +506,9 @@ final class ConnectedAssistants {
         announce("Awaiting authorization")
         let label = libraryLabel ?? self.choices.first { $0.id == e.target }?.label ?? project?.name ?? ""
         let operation = e.operation?.components(separatedBy: " · ") ?? []
-        if let libraryLabel, e.event == "library_approve" {
+        if attachment, let action = operation.first {
+            alert.messageText = "\(action) for \(label)?"
+        } else if let libraryLabel, e.event == "library_approve" {
             alert.messageText = "Allow read-only access to \(libraryLabel)?"
         } else if let action = operation.first, e.confirm_save == true {
             alert.messageText = "\(action) in \(label)?"
@@ -512,9 +520,10 @@ final class ConnectedAssistants {
         } else if project != nil { alert.messageText = "Allow access to \(label)?" }
         else { alert.messageText = e.open_only == true ? "Share open projects list?" : "Share All Projects list?" }
         let detail = operation.isEmpty ? "" : operation.dropFirst().joined(separator: " · ") + "\n\n"
-        alert.informativeText = detail + "Local Vidi Studio bridge (PID \(e.pid ?? 0)). Assistant identity unverified.\n\n\(Self.permissionNames(missing.sorted()))\n\nYour provider may process shared content online. Session lasts up to 30 minutes."
+        alert.informativeText = attachment ? Self.permissionNames(missing.sorted()) :
+            detail + "Local Vidi Studio bridge (PID \(e.pid ?? 0)). Assistant identity unverified.\n\n\(Self.permissionNames(missing.sorted()))\n\nYour provider may process shared content online. Session lasts up to 30 minutes."
         var choices = [("Deny","deny","xmark.circle"), ("Allow Once","once","checkmark.circle")]
-        if e.confirm_save != true {
+        if !oneTime {
             alert.informativeText += "\n\nAlways Allow shares these permissions with all local assistants across projects on this device until reset."
             choices.append(("Allow for Session","session","clock"))
             choices.append(("Always Allow","always","checkmark.shield"))
@@ -561,7 +570,7 @@ struct AssistantSettings: View {
     private var installed: Bool { service.toolReport?.plugin.hasPrefix("Installed locally") == true }
     @FocusState private var setupFocus: String?
     static let prompts = [
-        ("Analyze This Video", "Analyze this local video in Vidi Studio. Ask which local project to use if unclear. Use my saved developer prompts and project language at each step. Save a verbatim timed transcript, then use it with the video for a Markdown summary without timestamps. Use both saved results to describe visuals in gaps between speech and lyrics. Update me after each save."),
+        ("Analyze This Video", "Analyze this video in Vidi Studio. Ask which project to use if unclear. For YouTube, first verify its Local Playback Video. Use my saved developer prompts and project language at each step. Save a verbatim timed transcript, then use it with the video for a Markdown summary without timestamps. Use both saved results to describe visuals in gaps between speech and lyrics. Update me after each save."),
         ("All Projects", "List my Vidi Studio projects by name and source type. Ask which local or YouTube project to read, then show its saved transcript, summary and audio descriptions without opening an editor or generating anything."),
         ("Transcript", "Use my saved Vidi Studio Transcript prompt and project language. Listen to the full local video and transcribe only spoken words verbatim, with precise start and end times. Flag unclear speech for review. Show me the draft before saving."),
         ("Descriptions", "Use my saved Vidi Studio Audio Descriptions prompt and project language. Watch the local video and use the saved transcript and summary. Draft concise, present-tense descriptions of visible actions in gaps between speech and sung lyrics. Check the timing before saving."),
@@ -648,7 +657,7 @@ struct AssistantSettings: View {
             DisclosureGroup(isExpanded: $toolsExpanded) {
                 if let report = service.toolReport {
                     toolList("All Projects", report.library_tools)
-                    toolList("Local video projects", report.editor_tools)
+                    toolList("Projects with local video", report.editor_tools)
                 }
             } label: {
                 LabeledContent("MCP tools") { Text(service.toolStatus) }.accessibilityIdentifier("assistant-tools")

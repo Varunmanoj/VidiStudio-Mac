@@ -611,6 +611,8 @@ struct StudioCommands: Commands {
         if let allProjects { allProjects.run(action) } else { editor?.run(action) }
     }
 
+    private var processingModel: StudioModel? { browser?.editorModel ?? browser?.listModel }
+
     @MainActor private struct ProcessingActions {
         let studio: StudioModel
         let openSettings: OpenSettingsAction
@@ -1117,6 +1119,11 @@ struct StudioCommands: Commands {
                         Button("Show Processing History", systemImage: "clock.arrow.circlepath") { processingActions.run("show-processing-history") }
                             .keyboardShortcut("h", modifiers: [.command, .option, .shift])
                             .disabled(browser?.requestProcessingHistory == nil)
+                    }
+                    if processingModel?.showsProcessingCancel == true {
+                        Button("Cancel Processing", systemImage: "stop.circle") { processingModel?.cancelCurrentOperation() }
+                            .accessibilityIdentifier("cancel-processing")
+                            .disabled(processingModel?.canCancelCurrentOperation != true)
                     }
                 }
             }

@@ -17,7 +17,10 @@ from assistant_contract import APP_TOOLS, TOOLS, VERSION
 TOOL_DESCRIPTIONS = {
     'analyze_video': 'Generate all three results in order.',
     'cancel_processing': 'Stop the current analysis.',
+    'check_local_playback_video': 'Check the attached video and filename.',
+    'generate_narration': 'Voice missing or changed descriptions.',
     'check_openai_media_models': 'Check OpenAI video and audio support.',
+    'compress_video_for_attachment': 'Prepare a 24 MB or 500 MB video copy.',
     'copy_results': 'Copy results without translating.',
     'extract_audio_segment': 'Get audio from a time range.',
     'extract_video_frames': 'Get still images from a time range.',

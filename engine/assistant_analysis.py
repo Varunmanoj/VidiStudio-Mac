@@ -87,9 +87,9 @@ class Analysis:
         self.verify(project)
         if req.language != self.language:
             raise Failure('Keep the project language for all three stages. Translate separately after analysis.')
-        if not self.sources and project.p.get('hasAudio', True) and not self.sound:
+        if not self.sources and project.has_audio and not self.sound:
             raise Failure('Retrieve and inspect the speech track or a clip with audio before saving the transcript.')
-        if (self.sources or not project.p.get('hasAudio', True)) and not self.visual:
+        if (self.sources or not project.has_audio) and not self.visual:
             raise Failure('Retrieve and inspect the video or its frames before saving visual results.')
 
     def committed(self, project, kind):

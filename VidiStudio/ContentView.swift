@@ -505,6 +505,7 @@ private struct SharedVideoProcessingStatus: View {
                 }
                 Button("Cancel Processing", systemImage: "stop.circle") { studio.cancelCurrentOperation() }
                     .keyboardShortcut(.cancelAction)
+                    .disabled(!studio.canCancelCurrentOperation)
                     .contextMenu {
                         Button("Cancel Processing", systemImage: "stop.circle") { studio.cancelCurrentOperation() }
                     }
@@ -2727,20 +2728,20 @@ struct ProjectEditor: View {
                     .accessibilityValue(studio.contentTransferProgress.map { "\(Int($0 * 100)) percent" } ?? "")
                 }
                 Spacer(minLength: 12)
-                Button {
-                    studio.cancelCurrentOperation()
-                } label: {
-                    HStack(spacing: 6) {
-                        Image(systemName: "stop.circle").accessibilityHidden(true)
-                        Text("Cancel Processing")
+                if studio.showsProcessingCancel {
+                    Button("Cancel Processing", systemImage: "stop.circle") { studio.cancelCurrentOperation() }
+                    .buttonStyle(.borderedProminent)
+                    .tint(.red)
+                    .fixedSize()
+                    .disabled(!studio.canCancelCurrentOperation)
+                    .accessibilityIdentifier("cancel-processing")
+                    .accessibilityHint("Stops the current processing operation. Completed results remain saved.")
+                    .help("Stop the current processing operation. Completed results remain saved.")
+                    .contextMenu {
+                        Button("Cancel Processing", systemImage: "stop.circle") { studio.cancelCurrentOperation() }
+                            .disabled(!studio.canCancelCurrentOperation)
                     }
                 }
-                .buttonStyle(.borderedProminent)
-                .tint(.red)
-                .fixedSize()
-                .accessibilityLabel("Cancel Processing")
-                .accessibilityHint("Stops the current processing operation. Completed results remain saved.")
-                .help("Stop the current AI processing or export. Completed results remain saved.")
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 8)

@@ -15,7 +15,7 @@ from assistant_contract import (CLOSED, CONFLICT, CHOOSE_LIBRARY, LIBRARY_READS,
                                 Failure, MAX_REQUEST, MEDIA, NO_PROJECT,
                                 TOOLS, VERSION, Video, WRITES, RESULT_WRITES, scopes, validate)
 from assistant_project import Project, checked_root, linked
-from assistant_media import Job, MAX_BLOB
+from assistant_media import AttachmentJob, Job, NarrationJob, MAX_BLOB
 from assistant_analysis import Analysis
 import output_languages
 import assistant_versions
@@ -136,12 +136,14 @@ class Broker:
                                          authorized=bool(s.project)) for s in list(self.sessions.values())
                                      if s.interactive and not s.revoked.is_set()])
 
-    def request(self, session, action, **params):
+    def request(self, session, action, *, library_choice=None, **params):
         session.check()
         key = secrets.token_hex(12)
         reply = self.pending[key] = concurrent.futures.Future()
         try:
-            if session.library_selected and action != 'library':
+            if library_choice is not None:
+                params['library_target'] = session.library_choices[library_choice][0]
+            elif session.library_selected and action != 'library':
                 params['library_target'] = session.library_choices[session.library_selected][0]
             elif session.selected and action != 'library':
                 params['target'] = session.choices[session.selected]
@@ -161,7 +163,7 @@ class Broker:
             if not answer.get('folder') or not answer.get('project'):
                 raise Failure(STALE_LIBRARY if action.startswith('library_') else NO_PROJECT)
             current = (answer['folder'], answer['project'])
-            if session.project and current != session.project:
+            if library_choice is None and session.project and current != session.project:
                 session.revoke()
                 raise Failure(CONFLICT)
             return current, answer['choice']
@@ -172,11 +174,38 @@ class Broker:
 
     def activity(self, job):
         state = job.snapshot()['state']
+        if isinstance(job, NarrationJob) and state in ('completed', 'failed', 'cancelled'):
+            event('saved', project=job.project.identity, folder=str(job.project.root), result_kind='narration',
+                  tool=job.name, state=state, status=job.snapshot()['message'])
         if self.stopped.is_set() or job.cancelled.is_set():
             return
-        if job.manual and self.manual is job and state == 'completed':
-            event('attachment', path=str(next(iter(job.files.values()))[0]))
+        if state == 'completed':
+            if isinstance(job, AttachmentJob):
+                event('attachment', path=str(job.output))
+            elif job.manual and self.manual is job:
+                event('attachment', path=str(next(iter(job.files.values()))[0]))
         event('activity', status=job.result['message'], tool=job.name, state=state)
+
+    def prepare_attachment(self, session, req):
+        token = req.library_project_id
+        choice = session.library_choices.get(token)
+        if choice is None or choice[2] not in ('local', 'youtube'):
+            raise Failure(STALE_LIBRARY)
+        current, _ = self.request(session, 'library_check', library_choice=token)
+        project = Project(self.core, *current, session.handle, saved_source=choice[2])
+        job = AttachmentJob(project, req, self.storage, self.activity)
+        if job.stamp[2] <= req.target_mb * 1_000_000:
+            return dict(job_id=job.id, state='completed', progress=100, resources=[], boundaries_ms=[],
+                        message=f'The original video already fits the {req.target_mb} MB limit. Use the original file.')
+        previous = self.existing_job(session, job)
+        if previous:
+            return previous.snapshot()
+        approved, _ = self.request(session, 'library_approve', library_choice=token, permissions=['attachment'],
+                                   tool=job.name, operation=f'Prepare {req.target_mb} MB video attachment')
+        if approved != current:
+            raise Failure(CONFLICT)
+        job.check()
+        return self.start_job(session, job).snapshot()
 
     def manual_copy(self, data):
         try:
@@ -198,7 +227,8 @@ class Broker:
             self.publish()
         items = []
         for item in result['projects'][:req.limit]:
-            supported = item['source_type'] == 'local' and bool(item.get('target'))
+            supported = bool(item.get('target')) and (item['source_type'] == 'local' or
+                (not req.open_only and item['source_type'] == 'youtube' and item.get('local_playback') is True))
             readable = item['source_type'] in ('local','youtube') and bool(item.get('target'))
             entry = dict(name=str(item['name'])[:512], source_type=item['source_type'], processing_supported=supported)
             if item.get('label'):
@@ -233,9 +263,9 @@ class Broker:
             session.library_selected = token
             self.publish()
         _, title, source = session.library_choices[token]
-        if source == 'youtube' and name == 'get_processing_preferences' and req.stage:
-            raise Failure(LOCAL_ONLY)
         current, _ = self.request(session, 'library_check')
+        if source == 'youtube' and name == 'get_processing_preferences' and req.stage:
+            self.require_playback(current, session.handle)
         required = scopes(name, req)
         if source == 'youtube' and name == 'get_project_details':
             required.add('youtube_details')
@@ -251,6 +281,9 @@ class Broker:
                           saved_languages=assistant_versions.saved_languages(project))
             if source == 'youtube':
                 result.update(project.saved_youtube_details())
+            result.update(project.playback_status())
+        elif name == 'check_local_playback_video':
+            result = dict(name=title, **project.playback_status())
         elif name in ('list_saved_results', 'get_saved_result', 'list_target_languages'):
             result = assistant_versions.read(project, name, req)
         elif name == 'validate_description_timing':
@@ -267,12 +300,19 @@ class Broker:
         self.publish()
         return result, None
 
+    def require_playback(self, current, handle):
+        try:
+            Project(self.core, *current, handle, processing_source='youtube')
+        except (Failure, OSError, ValueError, TypeError):
+            raise Failure(LOCAL_ONLY) from None
+
     def bind_library_edit(self, session, token, req):
         # An ID from a saved read identifies the destination, never the grant.
         if req.open_project_id or token not in session.library_choices:
             raise Failure(STALE_LIBRARY)
-        if session.library_choices[token][2] != 'local':
-            raise Failure(LOCAL_ONLY)
+        if session.library_choices[token][2] == 'youtube':
+            current, _ = self.request(session, 'library_check', library_choice=token)
+            self.require_playback(current, session.handle)
         if not session.library_editing or token != session.library_selected:
             if session.analysis and session.analysis.active:
                 raise Failure('Finish or cancel the active analysis before changing projects.')
@@ -335,7 +375,7 @@ class Broker:
         if name == 'get_connection_status':
             reading = session.library_selected is not None and not session.library_editing
             if session.library_editing:
-                state, message = 'authorized', 'Local library project selected. Repeat its library_project_id on analysis and saves.'
+                state, message = 'authorized', 'Project selected for local processing. Repeat its library_project_id on analysis and saves.'
             elif reading:
                 state, message = 'library_read', 'Reading saved content only. Pass the same library_project_id on each read. ' + READ_ONLY
             elif not self.editor_open:
@@ -360,10 +400,28 @@ class Broker:
         if name == 'get_processing_capabilities':
             return dict(transport='stdio', media=['video/mp4','video/webm','image/jpeg','audio/wav'],
                         max_resource_bytes=MAX_BLOB, assistant_multimedia='Unknown. Check client support or attach manually.',
-                        local_video_projects_only=True, saved_project_sources=['local','youtube'],
+                        local_video_projects_only=False, youtube_requires_local_playback=True, saved_project_sources=['local','youtube'], attachment_limits_mb=[24,500],
                         local_jobs_only=True, paid_api_fallback=False, languages=['auto',*output_languages.options()]), None
         if name == 'list_projects':
             return self.listing(session, req), None
+        if name == 'compress_video_for_attachment':
+            return self.prepare_attachment(session, req), None
+        if name in ('cancel_processing', 'get_processing_status'):
+            job = session.jobs.get(req.job_id)
+            if isinstance(job, NarrationJob):
+                if name == 'cancel_processing' and job.thread.is_alive():
+                    job.stop()
+                return job.snapshot(), None
+            if isinstance(job, AttachmentJob):
+                if name == 'cancel_processing':
+                    job.stop()
+                elif job.snapshot()['state'] == 'completed':
+                    try:
+                        job.check()
+                    except (Failure, OSError):
+                        job.stop()
+                        raise Failure(CONFLICT) from None
+                return job.snapshot(), None
         if name in LIBRARY_READS and getattr(req, 'library_project_id', None):
             return self.read_library(session, name, req)
         token = getattr(req, 'library_project_id', None)
@@ -422,15 +480,33 @@ class Broker:
             if self.request(session, 'check', writing=True)[0] != current:
                 raise Failure(CONFLICT)
             session.check()
+            if project.source_type == 'youtube':
+                project.source()
             if run and getattr(req, 'analysis_id', None):
                 if session.analysis is not run or not run.active:
                     raise Failure('Analysis cancelled.')
                 run.verify(project)
 
+        source = session.library_choices[session.library_selected][2] if session.library_selected else 'local'
+        if name == 'generate_narration':
+            project = Project(self.core, folder, identity, session.handle, processing_source=source)
+            if req.project_revision != project.rev or req.language != project.language:
+                raise Failure(CONFLICT)
+            if not project.p.get('cues'):
+                raise Failure('Save audio descriptions before requesting narration.')
+            try:
+                settings = self.core.provider_policy.speech_settings(self.core.config(), project.p)
+                if self.core.narration_engine(settings) not in ('system','windows-core','piper'):
+                    raise ValueError
+            except ValueError:
+                raise Failure('Choose an on-device narration voice in Vidi Studio first.') from None
+            job = NarrationJob(project, req, self.storage, self.activity, authorize)
+            return self.start_job(session, job).snapshot(), None
+
         with self.core.project_lock(checked_root(folder)):
             # A cached job must pass the same original-source check as a new
             # request, even if the native window still shows old metadata.
-            project = Project(self.core, folder, identity, session.handle)
+            project = Project(self.core, folder, identity, session.handle, processing_source=source)
             if needed:
                 if choice == 'session' and not confirm_save:
                     session.granted.update(needed)
@@ -517,9 +593,15 @@ class Broker:
 
     def prepare_job(self, session, project, name, req):
         job = Job(project, name, req, self.storage, self.activity)
-        for previous in list(session.jobs.values()):
-            if previous.key == job.key and previous.snapshot()['state'] in ('queued','running','completed'):
-                return previous
+        return self.existing_job(session, job) or self.start_job(session, job)
+
+    @staticmethod
+    def existing_job(session, job):
+        return next((prior for prior in list(session.jobs.values())
+                     if prior.key == job.key and prior.snapshot()['state'] in ('queued', 'running', 'completed')), None)
+
+    @staticmethod
+    def start_job(session, job):
         while len(session.jobs) >= MAX_JOBS:
             old = next((j for j in session.jobs.values() if not j.thread.is_alive()), None)
             if not old:

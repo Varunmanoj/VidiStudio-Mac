@@ -115,6 +115,38 @@ def lifecycle(home, engine, env, rpc):
     print('PASS: host discovery with simulated gallery, local and YouTube editors and app close. No project opened.')
 
 
+def check_playback(home, name, rpc):
+    """Opt-in metadata check on an existing project. No model turn or media request."""
+    from itertools import count
+    ids = count(10)
+    thread = rpc('thread/start', dict(cwd=str(home), ephemeral=True, sandbox='read-only'), next(ids))['thread']
+    def read(tool, **args):
+        assert tool in ('list_projects','check_local_playback_video','get_project_details')
+        response = rpc('mcpServer/tool/call', dict(threadId=thread['id'], server='vidistudio',
+                                                  tool=tool, arguments=args), next(ids))
+        if response.get('isError'):
+            raise RuntimeError('Read failed or was denied: ' + tool)
+        return response['structuredContent']
+
+    matches = []
+    offset = 0
+    while offset is not None:
+        page = read('list_projects', open_only=False, offset=offset)
+        matches.extend(row for row in page['projects'] if row['source_type']=='youtube'
+                       and row['name'].casefold()==name.casefold())
+        offset = page['next_offset']
+    if len(matches) != 1:
+        raise RuntimeError(f'Expected one matching YouTube project. Found {len(matches)}.')
+    key = matches[0]['library_project_id']
+    status = read('check_local_playback_video', library_project_id=key)
+    details = read('get_project_details', library_project_id=key)
+    assert status['source_type']=='youtube' and status['name']==matches[0]['name']
+    assert all(details[k]==v for k,v in status.items()) and details['read_only']
+    print(json.dumps(status, ensure_ascii=True))
+    assert matches[0]['processing_supported']==status['processing_supported']
+    print('PASS: list, playback status and project details agree. No processing requested.')
+
+
 def practice(home, engine, archive, rpc):
     """Use the real local host's thread tools without starting a model turn."""
     import asyncio
@@ -252,7 +284,7 @@ def check(home, args, observed=None):
     if verifier:
         status = json.loads(run(verifier, 'assistant-check'))
         assert status['cached'], 'Vidi Studio could not recognize the desktop client copy.'
-        assert (status['tools'], status['gallery']) == (42, 17)
+        assert (status['tools'], status['gallery']) == (45, 21)
     print('PASS: isolated marketplace installation and enabled copy',flush=True)
 
     with subprocess.Popen([codex,'app-server','--listen','stdio://'], env=env, cwd=home,
@@ -275,7 +307,7 @@ def check(home, args, observed=None):
                         return result['result']
                 raise EOFError('Host exited before answering '+method)
 
-        timer = threading.Timer(180 if args.lifecycle_engine else 90, child.terminate)
+        timer = threading.Timer(300 if args.check_playback else 180 if args.lifecycle_engine else 90, child.terminate)
         timer.start()
         try:
             rpc('initialize', dict(clientInfo=dict(name='vidi-studio-local-test',title='Vidi Studio test',version='1'),
@@ -290,7 +322,7 @@ def check(home, args, observed=None):
             server = servers[0]
             assert server.get('serverCapabilities') and server['serverCapabilities']['tools']['listChanged'], 'Server launch failed.'
             assert 'vidistudio://connection/status' in {r['uri'] for r in server['resources']}
-            assert not server.get('toolsError') and len(server['tools']) == args.expect
+            assert not server.get('toolsError') and len(server['tools']) == args.expect, (server.get('toolsError'),len(server['tools']),args.expect)
             print('PASS: nine skills, one responsive stdio server, dynamic discovery, connection resource,',
                   args.expect, 'available tools. No model or chat used.')
             if observed is not None:
@@ -306,6 +338,8 @@ def check(home, args, observed=None):
                     raise RuntimeError('Host exited before completing the catalog check.')
                 assert sorted(observed) == sorted(TOOLS), (len(observed), set(TOOLS) ^ set(observed))
                 print('PASS: chat exposed all', len(observed), 'Vidi Studio tools by exact name.')
+            elif args.check_playback:
+                check_playback(home, args.check_playback, rpc)
             elif args.practice:
                 practice(home, args.lifecycle_engine.resolve(strict=True), args.practice, rpc)
             elif args.lifecycle_engine:
@@ -331,11 +365,16 @@ if __name__ == '__main__':
     parser.add_argument('--practice',type=Path,help='Use only a trusted practice ZIP and --lifecycle-engine with an ephemeral test thread.')
     parser.add_argument('--chat-catalog', action='store_true',
                         help='Compare the chat tool inventory with the server while Vidi Studio is running.')
+    parser.add_argument('--check-playback', metavar='NAME', help='Check one named YouTube project in the running app. Metadata only.')
     args = parser.parse_args()
+    if args.check_playback:
+        if args.lifecycle_engine or args.chat_catalog or args.practice:
+            parser.error('Use a separate host for a real project metadata check.')
+        args.expect = 45
     if args.chat_catalog:
-        if args.lifecycle_engine or args.expect not in (0, 42):
+        if args.lifecycle_engine or args.expect not in (0, 45):
             parser.error('The chat check requires a running app and a connected catalog.')
-        args.expect = 42
+        args.expect = 45
     if args.practice and not args.lifecycle_engine:
         parser.error('A practice run requires --lifecycle-engine.')
     if args.lifecycle_engine and args.expect:
@@ -346,6 +385,11 @@ if __name__ == '__main__':
         args.engine = args.engine.resolve(strict=True)
     folder = Path(tempfile.mkdtemp(prefix='Vidi local plugin ')).resolve()
     try:
+        if args.check_playback and sys.platform == 'darwin':
+            # Observe the running app's real lock without sharing the rest of the profile.
+            marker = Path('Library/Application Support/VidiStudio/desktop.lock')
+            (folder/marker).parent.mkdir(parents=True, exist_ok=True)
+            (folder/marker).symlink_to((Path.home()/marker).resolve(strict=True))
         with chat_catalog(folder) if args.chat_catalog else nullcontext() as observed:
             check(folder, args, observed)
     finally:

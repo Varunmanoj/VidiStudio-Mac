@@ -64,6 +64,7 @@ class Host:
                         name = self.details.get(folder, {}).get('name', 'Example')
                         source = self.details.get(folder, {}).get('source_type','local')
                         items.append(dict(name=name, source_type=source, target=target, path='hidden',
+                                          local_playback=self.details.get(folder, {}).get('local_playback',False),
                                           label=f'{name}, Local video ({n} of {len(collection)})'))
                     answer.update(choice=self.choice if data['ask'] else 'allow',
                                   projects=items[data['offset']:][:data['limit']], total=len(items))
@@ -304,10 +305,11 @@ class Integration(unittest.IsolatedAsyncioTestCase):
             self.assertEqual({t.name for t in tools},set(contract.TOOLS))
             self.assertEqual({t.name for t in tools if not t.annotations.readOnlyHint},
                              contract.WRITES | contract.MEDIA | {'analyze_video','cancel_processing'})
-            self.assertEqual(len(contract.APP_TOOLS),17)
-            self.assertTrue(contract.APP_TOOLS.isdisjoint(contract.WRITES | contract.MEDIA))
+            self.assertEqual(len(contract.APP_TOOLS),21)
+            self.assertEqual(contract.APP_TOOLS & (contract.WRITES | contract.MEDIA), {'compress_video_for_attachment'})
             self.assertEqual({t.name for t in tools if 'library_project_id' in t.inputSchema['properties']},
-                             contract.LIBRARY_READS | contract.WRITES | {'get_active_project_context','analyze_video'})
+                             contract.LIBRARY_READS | contract.WRITES |
+                             {'get_active_project_context','analyze_video','compress_video_for_attachment'})
             item, = (await self.call(c,'list_projects'))['projects']
             key = dict(library_project_id=item['library_project_id'])
             self.host.choice = 'deny'
@@ -380,7 +382,7 @@ class Integration(unittest.IsolatedAsyncioTestCase):
                              set(contract.TOOLS))
             self.assertEqual((await self.call(c,'get_existing_summary',**target))['summary'],'Closed project')
             await self.call(c,'get_existing_summary',True)
-            for name in contract.WRITES | contract.MEDIA | {'analyze_video'}:
+            for name in (contract.WRITES | contract.MEDIA | {'analyze_video'}) - {'compress_video_for_attachment'}:
                 self.assertIn('read-only', await self.call(c,name,True))
             await self.call(c,'get_active_project_context',True)
             await self.call(c,'get_active_project_context',True,open_project_id=second['library_project_id'])
@@ -635,7 +637,7 @@ class Integration(unittest.IsolatedAsyncioTestCase):
                 payload = dict(summary='New text') if tool=='save_generated_summary' else dict(segments=cue)
                 if tool in ('copy_results','translate_results'):
                     payload=dict(target_language='hi',selections=[selection])
-                elif tool=='select_project_language':
+                elif tool in ('select_project_language','generate_narration'):
                     payload={}
                 elif tool in contract.RESULT_WRITES:
                     payload=selection
@@ -674,7 +676,7 @@ class Integration(unittest.IsolatedAsyncioTestCase):
             if isinstance(getattr(message,'root',None),mcp.types.ToolListChangedNotification):
                 signals.put_nowait(True)
         async with client(receive) as c:
-            self.assertEqual(len((await c.list_tools()).tools),42)
+            self.assertEqual(len((await c.list_tools()).tools),45)
             self.host.send(command='editor',open='no')
             await asyncio.sleep(.1)
             self.assertEqual({t.name for t in (await c.list_tools()).tools},set(contract.TOOLS))
@@ -765,7 +767,7 @@ class Integration(unittest.IsolatedAsyncioTestCase):
             self.assertFalse(state['active_project_supported'] or state['local_editor_open'] or state['analysis_available'])
             self.assertEqual(state['state'], 'library')
             self.assertIn('YouTube projects are readable', state['message'])
-            self.assertTrue((await self.call(c,'get_processing_capabilities'))['local_video_projects_only'])
+            self.assertTrue((await self.call(c,'get_processing_capabilities'))['youtube_requires_local_playback'])
             self.assertEqual({t.name for t in (await c.list_tools()).tools},set(contract.TOOLS))
             opened = (await self.call(c,'list_projects',open_only=True))['projects'][0]
             self.assertFalse(opened['processing_supported'])
@@ -1041,8 +1043,65 @@ class Integration(unittest.IsolatedAsyncioTestCase):
         self.host.send(command='editor',open='no')
         await self.check_analysis_order(True)
 
-    async def check_analysis_order(self, library):
+    def attach_youtube(self, path):
+        copy = self.folder/'playback'/('a'*32+'.mp4')
+        copy.parent.mkdir()
+        (self.folder/'source/clip.mp4').rename(copy)
+        asset = dict(path=copy.relative_to(self.folder).as_posix(), duration=4, hasAudio=True,
+                     sourceName=r'C:\private\Original clip.mp4', useYouTubePlayer=True)
+        data = json.loads(path.read_bytes()) | dict(sourceType='youtube', source='', hasAudio=False,
+                youtubeURL='https://www.youtube.com/watch?v=AbCdEf012_3', youtubePlaybackVideo=asset)
+        path.write_text(json.dumps(data))
+        self.host.details[self.folder] = dict(source_type='youtube', local_playback=True)
+        self.host.project = None
+        self.host.send(command='editor',open='no')
+        return copy
+
+    async def test_youtube_playback_check_only_and_stale_attachment(self):
         path = self.analysis_fixture()
+        copy = self.attach_youtube(path)
+        before = path.read_bytes()
+        async with client() as c:
+            row, = (await self.call(c,'list_projects'))['projects']
+            self.assertTrue(row['processing_supported'])
+            target = dict(library_project_id=row['library_project_id'])
+            self.host.choice='deny'
+            await self.call(c,'check_local_playback_video',True,**target)
+            self.host.choice='session'
+            check = await self.call(c,'check_local_playback_video',**target)
+            self.assertEqual(check['local_video_name'],'Original clip.mp4')
+            self.assertEqual(check['local_video_size'],copy.stat().st_size)
+            self.assertTrue(check['processing_supported'] and check['local_video_available'])
+            self.assertNotIn('private',str(check))
+            details = await self.call(c,'get_project_details',**target)
+            self.assertEqual(check,{k:details[k] for k in check})
+            self.assertTrue(details['has_audio'] and details['local_media'])
+            self.assertFalse(any(e['event'] in ('approve','analysis','saved','activity') for e in self.host.history))
+            self.assertEqual(path.read_bytes(),before)
+            data = json.loads(before)
+            data['youtubePlaybackVideo']['duration']=20
+            path.write_text(json.dumps(data))
+            mismatch = await self.call(c,'check_local_playback_video',**target)
+            self.assertFalse(mismatch['processing_supported'])
+            self.assertEqual(mismatch['playback_status'],'timing_mismatch')
+            await self.call(c,'get_active_project_context',True,**target)
+            path.write_bytes(before)
+            ctx = await self.call(c,'get_active_project_context',**target)
+            self.assertEqual(ctx['source_type'],'youtube')
+            copy.unlink()
+            await self.call(c,'analyze_video',True,**target,**{k:ctx[k] for k in ('project_id','project_revision','language')})
+            missing = await self.call(c,'check_local_playback_video',**target)
+            self.assertTrue(missing['local_video_attached'])
+            self.assertFalse(missing['local_video_available'] or missing['processing_supported'])
+            self.assertEqual(path.read_bytes(),before)
+
+    async def test_full_analysis_youtube_playback_without_editor(self):
+        await self.check_analysis_order(True, youtube=True)
+
+    async def check_analysis_order(self, library, youtube=False):
+        path = self.analysis_fixture()
+        if youtube:
+            self.attach_youtube(path)
         before = path.read_bytes()
         async with client() as c, client() as other:
             target = {}
@@ -1122,6 +1181,13 @@ class Integration(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(records[2]['sourceResultIDs'],{r['kind']:r['id'] for r in records[:2]})
             self.assertEqual(len([e for e in self.host.history if e['event']=='saved']),3)
             self.assertNotIn(job,path.read_text())
+            if youtube:
+                self.assertEqual(data['youtubePlaybackVideo'],json.loads(before)['youtubePlaybackVideo'])
+                self.assertEqual(data['sourceType'],'youtube')
+                self.host.choice='deny'
+                params.pop('analysis_id')
+                await self.call(c,'generate_narration',True,**params)
+                self.assertEqual(json.loads(path.read_bytes()),data)
 
     async def test_analysis_reads_all_saved_pages_chapters_and_no_gap(self):
         # Two contiguous rows leave no valid place for a description. Require
@@ -1467,6 +1533,89 @@ class Integration(unittest.IsolatedAsyncioTestCase):
             self.assertEqual((await self.call(c,'get_processing_status',job_id=new['job_id']))['state'],'failed')
             self.assertEqual(path.read_bytes(),saved+b' ')
 
+    async def test_compress_local_and_youtube_attachments_only_above_limit(self):
+        binary = Path(EXE).parent/'media' if EXE else None
+        def media_tool(name):
+            return str(binary/(name + ('.exe' if os.name == 'nt' else ''))) if binary else name
+        ffmpeg, ffprobe = media_tool('ffmpeg'), media_tool('ffprobe')
+        if not shutil.which(ffmpeg) or not shutil.which(ffprobe):
+            self.skipTest('Missing FFmpeg')
+        video = self.folder/'source/clip.mp4'
+        subprocess.run([ffmpeg, '-v', 'error', '-f', 'lavfi', '-i', 'testsrc2=size=320x240:duration=2',
+                        '-f', 'lavfi', '-i', 'anullsrc', '-shortest', '-c:v', 'libx264', '-c:a', 'aac', str(video)],
+                       check=True)
+        youtube = fixture(self.folder.parent/'youtube')
+        self.host.library['youtube'] = youtube
+        self.host.details[youtube] = {'id': 'demo', 'name': 'YouTube Example', 'source_type': 'youtube'}
+        yt_manifest = youtube/'project.json'
+        saved = json.loads(yt_manifest.read_text())
+        saved.update(sourceType='youtube', source='https://www.youtube.com/watch?v=abc123def45',
+                     youtubeURL='https://www.youtube.com/watch?v=abc123def45')
+        yt_manifest.write_text(json.dumps(saved))
+        self.host.send(command='editor', open='no')
+
+        def pad(path, size):
+            # A legal MP4 free atom makes a real oversized file with brief content.
+            with path.open('ab') as out:
+                length = size - out.tell()
+                out.write(length.to_bytes(4, 'big') + b'free')
+                out.truncate(size)
+
+        tool = 'compress_video_for_attachment'
+        async with client() as c, client() as other:
+            projects = (await self.call(c, 'list_projects'))['projects']
+            local, yt = (item['library_project_id'] for item in projects)
+            self.assertEqual((await self.call(c,'get_processing_capabilities'))['attachment_limits_mb'], [24, 500])
+            self.assertIsNone((await self.call(c, 'get_project_details', library_project_id=yt))['local_video_size'])
+            await self.call(c, tool, True, library_project_id=yt, target_mb=500)
+            await self.call(c, tool, True, library_project_id=local, target_mb=25)
+            await self.call(c, tool, True, library_project_id=local, path=str(video))
+            small = await self.call(c, tool, library_project_id=local, target_mb=24)
+            self.assertIn('already fits', small['message'])
+            self.assertNotIn('attachment', small)
+            self.assertFalse(any(e.get('tool') == tool and e.get('request') for e in self.host.history))
+
+            pad(video, 24_000_001)
+            copy = youtube/'playback'/(32*'a' + '.mp4')
+            copy.parent.mkdir()
+            shutil.copyfile(video, copy)
+            pad(copy, 500_000_001)
+            saved['youtubePlaybackVideo'] = dict(path=copy.relative_to(youtube).as_posix(), duration=2.0)
+            yt_manifest.write_text(json.dumps(saved))
+            original = self.folder/'project.json'
+            manifests = [p.read_bytes() for p in (original, yt_manifest)]
+            for choice, size, limit in ((local, 24_000_001, 24), (yt, 500_000_001, 500)):
+                details = await self.call(c, 'get_project_details', library_project_id=choice)
+                self.assertEqual(details['local_video_size'], size)
+                self.host.choice = 'deny'
+                await self.call(c, tool, True, library_project_id=choice, target_mb=limit)
+                self.host.choice = 'once'
+                job = await self.call(c, tool, library_project_id=choice, target_mb=limit)
+                await self.call(other, 'cancel_processing', True, job_id=job['job_id'])
+                for _ in range(200):
+                    if job['state'] not in ('queued', 'running'):
+                        break
+                    await asyncio.sleep(.05)
+                    job = await self.call(c, 'get_processing_status', job_id=job['job_id'])
+                self.assertEqual(job['state'], 'completed', job)
+                self.assertEqual(job['resources'], [])
+                media = job['attachment']
+                attachment = Path((await asyncio.to_thread(self.host.wait, 'attachment'))['path'])
+                self.assertEqual(media['size'], attachment.stat().st_size)
+                self.assertLessEqual(media['size'], limit * 1_000_000)
+                self.assertEqual(media['original_size'], size)
+                self.assertEqual(media['filename'], attachment.name)
+                self.assertNotIn(str(attachment.parent), json.dumps(job))
+                self.assertAlmostEqual(media['duration_ms'], 2000, delta=100)
+                codecs = subprocess.check_output([ffprobe, '-v', 'error', '-show_entries',
+                                                  'stream=codec_name', '-of', 'csv=p=0', str(attachment)], text=True).splitlines()
+                self.assertEqual(codecs, ['h264', 'aac'])
+                await self.call(c, 'cancel_processing', job_id=job['job_id'])
+                self.assertFalse(attachment.exists())
+            self.assertEqual([p.read_bytes() for p in (original, yt_manifest)], manifests)
+            self.assertEqual((video.stat().st_size, copy.stat().st_size), (24_000_001, 500_000_001))
+            self.assertEqual(sum(e.get('permissions') == ['attachment'] for e in self.host.history), 4)
+
     async def test_media(self):
         video = self.folder/'source/clip.mp4'
         ffmpeg = str(Path(EXE).parent/'media'/('ffmpeg.exe' if os.name=='nt' else 'ffmpeg')) if EXE else 'ffmpeg'
@@ -1519,6 +1668,38 @@ class Integration(unittest.IsolatedAsyncioTestCase):
 
 @unittest.skipUnless(mcp, 'Requires the desktop build venv with MCP')
 class Safety(unittest.TestCase):
+    def test_cancel_marker_stops_a_running_media_worker(self):
+        import vidistudio_engine as core
+        with tempfile.TemporaryDirectory() as folder:
+            marker = Path(folder) / 'cancel'
+            started = Path(folder) / 'started'
+            outcome = queue.Queue()
+            command = [sys.executable, '-c',
+                       'from pathlib import Path; import sys,time; Path(sys.argv[1]).touch(); time.sleep(30)',
+                       str(started)]
+
+            def run_worker():
+                try:
+                    core.run(command, timeout=10)
+                    outcome.put(None)
+                except Exception as exc:
+                    outcome.put(type(exc))
+
+            with mock.patch.dict(os.environ, {'VIDISTUDIO_CANCEL_FILE': str(marker)}):
+                worker = threading.Thread(target=run_worker)
+                worker.start()
+                try:
+                    deadline = time.monotonic() + 5
+                    while not started.exists() and time.monotonic() < deadline:
+                        time.sleep(.05)
+                    self.assertTrue(started.exists())
+                    marker.touch()
+                    self.assertIs(outcome.get(timeout=5), core.ProcessingCancelled)
+                finally:
+                    marker.touch(exist_ok=True)
+                    worker.join(timeout=6)
+                self.assertFalse(worker.is_alive())
+
     def test_private_media_disk_limits_and_expiry(self):
         import assistant_media as media
         import assistant_project as projects
@@ -1560,7 +1741,7 @@ class Safety(unittest.TestCase):
                 project.source()
             self.assertFalse(project.context()['local_media'])
 
-    def test_assistant_modules_have_no_ai_or_narration_dispatch(self):
+    def test_assistant_modules_allow_only_explicit_local_narration(self):
         import ast
         forbidden={'google','openai','elevenlabs','sarvamai','sarvam_tts','piper','requests','httpx','urllib','socketserver'}
         for path in ENGINE.glob('assistant_*.py'):
@@ -1574,7 +1755,89 @@ class Safety(unittest.TestCase):
                 if isinstance(node,ast.Attribute) and isinstance(node.value,ast.Name) and node.value.id=='core':
                     calls.add(node.attr)
             self.assertTrue(calls.issubset({'config_path','migrate_project_schema','project_lock'}), (path,calls))
-        self.assertFalse(set(contract.TOOLS)&{'export','synthesize','generate_narration','create_project','delete_project','set_api_key'})
+        self.assertFalse(set(contract.TOOLS)&{'export','synthesize','create_project','delete_project','set_api_key'})
+
+        self.assertIn('generate_narration', contract.WRITES & contract.RESULT_WRITES)
+        self.assertNotIn('generate_narration', contract.APP_TOOLS | contract.MEDIA)
+        self.assertEqual(contract.TOOLS['generate_narration'][2], 'results write')
+
+    def test_youtube_playback_rounding_and_import_anyway(self):
+        import vidistudio_engine as core
+        from assistant_project import Project
+        with tempfile.TemporaryDirectory() as td:
+            folder = fixture(Path(td)/'sample')
+            path = folder/'project.json'
+            media = folder/'playback'/('a'*32+'.mp4')
+            media.parent.mkdir()
+            media.write_bytes(b'file presence check only')
+            data = json.loads(path.read_bytes()) | dict(sourceType='youtube',source='')
+            for duration, accepted, allowed in [(3.501,None,True),(4.499,None,True),
+                (3.5,None,False),(4.5,None,False),(4.501,4,True),(3.2,4,True),(4.501,5,False)]:
+                with self.subTest(duration=duration, accepted=accepted):
+                    data['youtubePlaybackVideo'] = dict(path=media.relative_to(folder).as_posix(),
+                        duration=duration, timingAcceptedFor=accepted, sourceName='Clip.mp4')
+                    path.write_text(json.dumps(data))
+                    before = path.read_bytes()
+                    project = Project(core,folder,'demo','a'*32,saved_source='youtube')
+                    self.assertEqual(project.playback_status()['processing_supported'],allowed)
+                    if allowed:
+                        selected = Project(core,folder,'demo','a'*32,processing_source='youtube')
+                        self.assertEqual(selected.source(),media.resolve())
+                        self.assertEqual(selected.duration,4000)
+                    else:
+                        with self.assertRaises(contract.Failure):
+                            Project(core,folder,'demo','a'*32,processing_source='youtube')
+                    self.assertEqual(path.read_bytes(),before)
+
+    def test_attached_youtube_narration_preserves_usable_audio(self):
+        import vidistudio_engine as core
+        from assistant_broker import Broker, Session
+        from assistant_project import Project
+        with tempfile.TemporaryDirectory() as td:
+            folder = fixture(Path(td)/'sample')
+            path = folder/'project.json'
+            media = folder/'playback'/('b'*32+'.mp4')
+            media.parent.mkdir()
+            media.write_bytes(b'file presence only')
+            existing = folder/'audio-description'/'saved.mp3'
+            existing.parent.mkdir()
+            existing.write_bytes(b'presence marker')
+            data = json.loads(path.read_bytes()) | dict(sourceType='youtube',source='',
+                youtubePlaybackVideo=dict(path=media.relative_to(folder).as_posix(), duration=4),
+                cues=[dict(id='demo',start=0,end=3,text='Saved',audioText='Saved',audio='audio-description/saved.mp3')])
+            path.write_text(json.dumps(data))
+            before = path.read_bytes()
+            broker = Broker.__new__(Broker)
+            broker.core,broker.storage,broker.multiple_projects = core, Path(td), False
+            broker.activity = mock.Mock()
+            broker.request = mock.Mock(return_value=((str(folder),'demo'),'once'))
+            session = Session(mock.Mock())
+            session.project = (str(folder),'demo')
+            session.library_selected = 'a'*32
+            session.library_choices[session.library_selected] = ('entry','sample','youtube')
+            session.interactive = session.library_editing = True
+            p = Project(core,folder,'demo',session.handle,processing_source='youtube')
+            request = dict(**p.version(),library_project_id=session.library_selected,language=p.language)
+            with mock.patch.object(core,'config',return_value={'ttsMode':'piper','piperVoice':'fixture'}), mock.patch.object(core,'piper_speech') as run:
+                job,_ = broker.invoke(session,'generate_narration',request)
+                session.jobs[job['job_id']].thread.join(4)
+                result,_ = broker.invoke(session,'get_processing_status',dict(job_id=job['job_id']))
+                self.assertEqual(result['state'],'completed',result)
+                self.assertIn('Generated 0',result['message'])
+                self.assertTrue(any(c.kwargs.get('confirm_save') for c in broker.request.call_args_list))
+                run.assert_not_called()
+                self.assertEqual(path.read_bytes(),before)
+                self.assertEqual(existing.read_bytes(),b'presence marker')
+
+    def test_narration_rejects_online_voice_before_generation(self):
+        import vidistudio_engine as core
+        p = {'duration':5,'transcript':[], 'cues':[dict(id='a',start=1,end=4,text='Example')]}
+        with tempfile.TemporaryDirectory() as root, mock.patch.object(core,'config',return_value={'ttsMode':'openai'}), \
+                mock.patch.object(core.openai_adapter,'preflight') as preflight:
+            with self.assertRaisesRegex(ValueError,'on-device'):
+                core.synthesize(Path(root), p, changed=True, assistant=mock.Mock())
+            preflight.assert_not_called()
+            self.assertFalse(list(Path(root).iterdir()))
 
     def test_credential_expiry(self):
         from assistant_broker import Session
@@ -1717,7 +1980,7 @@ class LocalInstall(unittest.TestCase):
         self.assertEqual(self.status()['action'],'Install Local Plugin')
 
     def test_offline_install_is_idempotent(self):
-        self.assertEqual(self.status()['tools'],42)
+        self.assertEqual(self.status()['tools'],45)
         self.assertFalse(self.registry.exists())
         self.assertEqual(self.status()['action'],'Install Local Plugin')
         self.assertEqual(self.status(True)['action'],'')

@@ -13,6 +13,7 @@ import parity
 import provider_policy
 import processing_history
 import youtube_metadata
+import youtube_playback
 from assistant_contract import (CONFLICT, LOCAL_ONLY, Failure, Select, Version, WRITES, Summary,
                                 Ocr, Speech, Descriptions, TOOLS, YouTubeMetadata, YouTubePlaylist)
 
@@ -136,7 +137,7 @@ def clean_guidance(pair):
 
 
 class Project:
-    def __init__(self, core, root, identity, handle, *, saved_source=None):
+    def __init__(self, core, root, identity, handle, *, saved_source=None, processing_source=None):
         self.core, self.root, self.identity, self.handle = core, checked_root(root), identity, handle
         self.path = self.root / 'project.json'
         self.rev = revision(self.path)
@@ -144,8 +145,8 @@ class Project:
         if self.p.get('id') != identity or self.rev != revision(self.path):
             raise Failure(CONFLICT)
         # A YouTube snapshot is allowed only when BOTH the native library and
-        # the manifest agree. Existing media, jobs and writes stay local-only.
-        self.source_type = saved_source or 'local'
+        # the manifest agree. Processing additionally requires a managed playback asset.
+        self.source_type = saved_source or processing_source or 'local'
         self.read_only = saved_source is not None
         if self.source_type == 'youtube':
             if (self.p.get('cloudVideo') is not None or self.p.get('_exportView') or
@@ -155,14 +156,20 @@ class Project:
         elif (self.source_type != 'local' or not provider_policy.local_video(self.p)
               or '://' in str(self.p.get('source', ''))):
             raise Failure(LOCAL_ONLY)
+        # No assistant media path accepts a URL or a client-provided file.
+        if self.source_type == 'youtube' and not self.read_only:
+            self.source()
         core.migrate_project_schema(self.root, self.p)
         self.language = self.p['selectedLanguage']
         self.duration = milliseconds(self.p['duration'])
         self.languages = {k: results.effective_language(self.p, k) for k in ('summary', 'transcript', 'descriptions')}
 
     def source(self):
-        if self.source_type != 'local':
-            raise Failure(LOCAL_ONLY)
+        if self.source_type == 'youtube':
+            path = self.attachment_source()
+            if youtube_playback.local_asset(self.root, self.p, self.core) is None:
+                raise Failure('Check the Local Playback Video timing in Vidi Studio before processing.')
+            return path
         relative = Path(self.p.get('source') or '')
         if len(relative.parts) != 2 or relative.parts[0] != 'source' or relative.is_absolute():
             raise Failure('Open a local video project with an original source.')
@@ -171,6 +178,52 @@ class Project:
                 or self.core.local(self.root, relative) != path):
             raise Failure('A linked or missing video cannot be shared.')
         return path
+
+    def attachment_source(self):
+        if self.source_type == 'local':
+            return self.source()
+        asset = self.p.get('youtubePlaybackVideo')
+        if (not isinstance(asset, dict) or not isinstance(asset.get('path'), str)
+                or asset['path'] not in youtube_playback.managed_paths(asset)
+                or '-thumbnail' in asset['path'] or asset['path'].endswith(('.jpg','.png'))):
+            raise Failure('Attach a Local Playback Video to this YouTube project first.')
+        path = self.root / asset['path']
+        if (linked(path.parent) or linked(path) or not path.is_file() or path.stat().st_nlink != 1
+                or not path.stat().st_size or self.core.local(self.root, asset['path']) != path):
+            raise Failure('The local playback video is missing or linked. Attach it again.')
+        return path
+
+    @property
+    def has_audio(self):
+        if self.source_type == 'youtube' and isinstance(self.p.get('youtubePlaybackVideo'), dict):
+            return self.p['youtubePlaybackVideo'].get('hasAudio') is not False
+        return bool(self.p.get('hasAudio', True))
+
+    def playback_status(self):
+        """Only expose a display basename, never a project path or URL."""
+        youtube = self.source_type == 'youtube'
+        asset = self.p.get('youtubePlaybackVideo') if youtube else None
+        attached = isinstance(asset, dict) if youtube else bool(self.p.get('source'))
+        name = asset.get('sourceName') if youtube and attached else None
+        size = None
+        status = 'not_attached' if not attached else 'unavailable'
+        try:
+            path = self.attachment_source()
+            size = path.stat().st_size
+            if not name:
+                name = path.name
+            status = 'timing_mismatch'
+            self.source()
+            status = 'available'
+        except (Failure, OSError, ValueError, TypeError):
+            pass
+        if isinstance(name, str) and '://' not in name:
+            name = ''.join(c for c in name.replace(chr(92), '/').split('/')[-1] if c.isprintable())[:512]
+        else:
+            name = None
+        return dict(source_type=self.source_type, local_video_attached=attached,
+                    local_video_available=size is not None, local_video_name=name or None,
+                    local_video_size=size, playback_status=status, processing_supported=status == 'available')
 
     def version(self):
         return dict(project_id=self.handle, project_revision=self.rev)
@@ -249,13 +302,13 @@ class Project:
         try:
             self.source()
             local_media = True
-        except (Failure, ValueError):
+        except (Failure, ValueError, OSError, TypeError):
             local_media = False
         return dict(**self.version(), duration_ms=self.duration, fps=fps, width=int(p.get('width') or 0),
                     height=int(p.get('height') or 0), source_type=self.source_type,
                     language=self.language, transcript_segments=len(p.get('transcript', [])),
                     descriptions=len(p.get('cues', [])), summary_available=bool(p.get('summary')),
-                    ocr_segments=len(self.ocr()), has_audio=bool(p.get('hasAudio')),
+                    ocr_segments=len(self.ocr()), has_audio=self.has_audio,
                     local_media=local_media, section_languages=self.languages)
 
     def ocr(self, language=None):

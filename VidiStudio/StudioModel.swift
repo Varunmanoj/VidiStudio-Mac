@@ -1846,6 +1846,9 @@ final class StudioModel {
         }
     }
     var cancellationRequested = false
+    private(set) var showsProcessingCancel = false
+    var canCancelCurrentOperation: Bool { showsProcessingCancel && !cancellationRequested && process?.isRunning == true }
+    @ObservationIgnored private var processingCancelFile: URL?
     var message = "All files stay in your local project folders."
     var progress = 0.0
     var error: String?
@@ -2080,12 +2083,19 @@ final class StudioModel {
     var selected: StudioProject? { projects.first { $0.id == selectedID } }
 
     func cancelCurrentOperation() {
-        guard busy, !cancellationRequested, let process else { return }
+        guard canCancelCurrentOperation, let process else { return }
         cancellationRequested = true
         message = exportActivity == nil ? "Stopping the current operation…" : "Stopping the export…"
         exportActivity?.cancelling = true
         exportActivity?.status = message
+        AccessibilityNotification.Announcement(message).post()
+        if let processingCancelFile { try? Data().write(to: processingCancelFile, options: .atomic) }
         process.terminate()
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .seconds(3))
+            guard self?.process === process, process.isRunning else { return }
+            Darwin.kill(process.processIdentifier, SIGKILL)
+        }
     }
 
     func isSegmentNarrating(_ segmentID: String) -> Bool {
@@ -3841,11 +3851,17 @@ final class StudioModel {
         let elevenlabsKey = settings.elevenlabsApiKey
         let apiKey = settings.apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
         let task = Process(); task.executableURL = engine
+        let exit = AsyncStream<Void>.makeStream()
+        task.terminationHandler = { _ in exit.continuation.finish() }
+        let cancelFile = FileManager.default.temporaryDirectory.appendingPathComponent("vidistudio-\(UUID().uuidString).cancel")
+        processingCancelFile = cancelFile
+        requestCleanup.append(cancelFile)
         task.arguments = [command] + (target?.folder.map { ["--project", $0.path] } ?? []) + extra
         var environment = ProcessInfo.processInfo.environment.merging([
             "VIDISTUDIO_CONFIG": (requestConfiguration ?? StudioSettings.url).path,
             "VIDISTUDIO_PIPER_VOICES": PiperStorage.voicesDirectory.path,
             "VIDISTUDIO_NETWORK_EVENTS": "1",
+            "VIDISTUDIO_CANCEL_FILE": cancelFile.path,
             "VIDISTUDIO_YOUTUBE_AVAILABLE": ConnectivityService.shared.available(.youtube) ? "1" : "0",
         ]) { _, new in new }
         environment.removeValue(forKey: "VIDISTUDIO_VERTEX_KEY")
@@ -3879,6 +3895,7 @@ final class StudioModel {
             busy = false
             isMakingAICopy = false
             exportActivity = nil
+            processingCancelFile = nil
             cancellationRequested = false
             videoPreparationActivity = nil
             processingSection = nil
@@ -3896,6 +3913,7 @@ final class StudioModel {
             completion?(nil)
             return
         }
+        showsProcessingCancel = deletionActivity == nil
         let isKeyCheck = command == "check-api-key" || command == "list-models"
         let checkedKey = settings.apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
         let keyRevision = DeveloperKeyVerification.shared.revision
@@ -3984,7 +4002,7 @@ final class StudioModel {
                             logs.append(text)
                             if logs.count > 200 { logs.removeFirst() }
                         }
-                        if !eventIsError && !eventIsWarning {
+                        if !eventIsError && !eventIsWarning && !cancellationRequested {
                             message = text
                             if let cloudImport {
                                 CloudImportActivity.shared.update(cloudImport, message: text, fraction: event["progress"] as? Double)
@@ -4084,7 +4102,7 @@ final class StudioModel {
                         importReports.append(report)
                     }
                     if eventIsError { completionFailed = true }
-                    if eventIsError && !connectionWatch.interrupted && !(makingAICopy && cancellationRequested) {
+                    if eventIsError && !connectionWatch.interrupted && !cancellationRequested {
                         let detail = eventMessage ?? "The operation stopped without further details."
                         let failureKind = event["aiFailureKind"] as? String
                         if !vertexSettingsCheck, usesAIConnection, event["provider"] as? String != "openai", activeAIConnection == requestAIConnection,
@@ -4121,7 +4139,7 @@ final class StudioModel {
                 }
             } catch {
                 completionFailed = true
-                if !(makingAICopy && cancellationRequested), !isKeyCheck || checkedKey == settings.apiKey.trimmingCharacters(in: .whitespacesAndNewlines) {
+                if !cancellationRequested, !isKeyCheck || checkedKey == settings.apiKey.trimmingCharacters(in: .whitespacesAndNewlines) {
                     let detail = error.localizedDescription
                     if !vertexSettingsCheck, usesAIConnection, activeAIConnection == requestAIConnection,
                        let aiIssue = AIServiceIssue.detect(detail, connection: requestAIConnection) {
@@ -4144,7 +4162,9 @@ final class StudioModel {
                 }
             }
             exportActivity?.canCancel = false
-            task.waitUntilExit()
+            for await _ in exit.stream {}
+            showsProcessingCancel = false
+            processingCancelFile = nil
             stderr.fileHandleForReading.readabilityHandler = nil
             for url in requestCleanup where importIssue == nil || url != cleanupURL {
                 try? FileManager.default.removeItem(at: url)
@@ -4221,7 +4241,7 @@ final class StudioModel {
             }
             if operationWasCancelled {
                 message = makingAICopy ? "AI copy cancelled." : exportWasCancelled ? "Export cancelled." : "Operation cancelled."
-                if makingAICopy { AccessibilityNotification.Announcement(message).post() }
+                AccessibilityNotification.Announcement(message).post()
             } else if task.terminationStatus != 0 && self.error == nil && !(vertexSettingsCheck && vertexConnectionIssue != nil) && !staleKeyCheck {
                 reportIssue(UserFacingIssue.forEngine(command: command, technicalDetails: nil),
                         technicalDetails: nil, context: "\(command) stopped")

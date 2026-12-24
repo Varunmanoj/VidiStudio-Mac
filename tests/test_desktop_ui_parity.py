@@ -68,10 +68,10 @@ class DesktopUILayoutParityTests(unittest.TestCase):
 
     def test_assistant_project_choice_diagnostics_and_disclosure(self):
         for path, token in (
-            ('Mac/ConnectedAssistants.swift', 'Only local video projects support editing and video processing.'),
+            ('Mac/ConnectedAssistants.swift', 'Choose a local video or a YouTube project with a valid Local Playback Video in All Projects.'),
             ('Mac/ConnectedAssistants.swift', '"has_local":hasLocalEditor'),
             ('Mac/ConnectedAssistants.swift', 'Self.source(project) != "local"'),
-            ('Windows/Services/ConnectedAssistants.cs', 'Only local video projects support editing and video processing.'),
+            ('Windows/Services/ConnectedAssistants.cs', 'Choose a local video or a YouTube project with a valid Local Playback Video in All Projects.'),
             ('Windows/Services/ConnectedAssistants.cs', 'has_local = HasLocalEditor'),
             ('Windows/Services/ConnectedAssistants.cs', 'SourceKind(project) != "local"'),
             ('Windows/Views/SettingsDialog.Assistants.cs', 'ListTools("All Projects", service.LibraryTools)'),
@@ -79,7 +79,8 @@ class DesktopUILayoutParityTests(unittest.TestCase):
             ('Mac/ConnectedAssistants.swift', 'toolRow(display, description)'),
             ('Windows/Views/SettingsDialog.Assistants.cs', 'button.Content = Row(display, description)'),
             ('Mac/ConnectedAssistants.swift', 'DisclosureGroup(isExpanded: $toolsExpanded)'),
-            ('Mac/ConnectedAssistants.swift', 'if e.confirm_save != true'),
+            ('Mac/ConnectedAssistants.swift', 'if !oneTime'),
+            ('Windows/Services/ConnectedAssistants.cs', 'oneTime ? SettingsDialog.CompactActions(deny, once)'),
             ('Mac/ConnectedAssistants.swift', 'DisclosureGroup(isExpanded: $promptsExpanded)'),
             ('Mac/SettingsView.swift', '@State private var assistantPromptsExpanded = false'),
             ('Windows/Services/ConnectedAssistants.cs', 'Activate(target, keep: session)'),

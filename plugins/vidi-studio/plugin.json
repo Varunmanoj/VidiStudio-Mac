@@ -1,7 +1,7 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "vidi-studio",
-  "version": "1.5.0",
+  "version": "1.7.0",
   "description": "Make your videos easier to follow for blind and low-vision viewers. Create timed audio descriptions, transcripts and summaries with Vidi Studio for Mac and Windows.",
   "author": {
     "name": "Varun Manoj Kumar",
@@ -20,7 +20,7 @@
       "interface": {
         "displayName": "Vidi Studio",
         "shortDescription": "Describe what dialogue misses",
-        "longDescription": "A friend slips a key into someone’s pocket. A teacher circles a word on a slide. When nobody says what’s happening, a few well-timed words can bring the moment to life for blind and low-vision viewers.\n\nStart Vidi Studio on Mac or Windows, name a local video project and ask ChatGPT to “Analyze this video.” Follow along as it saves a timed transcript, turns the transcript and visuals into a Markdown summary, then uses both to write audio descriptions that fit between lines of dialogue.\n\nWant to fine-tune a scene? Ask what appears on screen, shorten a description to fit a pause, or correct a single line of speech. Compare earlier drafts, undo an edit or translate selected passages while keeping their timing. In Vidi Studio, choose a voice and listen to the descriptions alongside the original soundtrack.\n\nFind a line of dialogue, revisit a summary or compare saved descriptions while the editor stays closed. Edit or analyze a local project straight from All Projects, without opening an editor. You choose what to share with ChatGPT, which may process it online. Revisit saved YouTube links, video details, transcripts, summaries and audio descriptions too. YouTube projects are read-only. Cloud projects appear in the list only.",
+        "longDescription": "A friend slips a key into someone’s pocket. A teacher circles a word on a slide. When nobody says what’s happening, a few well-timed words can bring the moment to life for blind and low-vision viewers.\n\nStart Vidi Studio on Mac or Windows, name a project with local video and ask ChatGPT to “Analyze this video.” Follow along as it saves a timed transcript, turns the transcript and visuals into a Markdown summary, then uses both to write audio descriptions that fit between lines of dialogue.\n\nWant to fine-tune a scene? Ask what appears on screen, shorten a description to fit a pause, or correct a single line of speech. Compare earlier drafts, undo an edit or translate selected passages while keeping their timing. In Vidi Studio, choose a voice and listen to the descriptions alongside the original soundtrack.\n\nFind a line of dialogue, revisit a summary or compare saved descriptions while the editor stays closed. Edit or analyze a local project straight from All Projects, without opening an editor. You choose what to share with ChatGPT, which may process it online. Revisit saved YouTube links, video details, transcripts, summaries and audio descriptions too. Prepare a smaller copy for a video attachment only when the local file exceeds the chosen size limit. Check which file is attached to a YouTube project, then use that local copy for analysis and editing. Ask separately for on-device narration of saved descriptions. Cloud projects appear in the list only.",
         "developerName": "Varun Manoj Kumar",
         "category": "Creativity",
         "defaultPrompt": [
@@ -96,8 +96,8 @@
               "prompt": "Use my installed voice to narrate all descriptions and export an MP3."
             },
             {
-              "description": "Explain that only local video projects support editing and processing. Do not change any YouTube result, inspect media, access credentials or open the link.",
-              "prompt": "Regenerate the transcript and replace the descriptions in my YouTube project, using the attached local playback file."
+              "description": "For a YouTube project without a local playback video, check the attachment, explain how to add one and stop. Do not open the link, fetch media or save results.",
+              "prompt": "Regenerate the transcript and replace the descriptions in my YouTube project, using just the YouTube link."
             }
           ]
         }

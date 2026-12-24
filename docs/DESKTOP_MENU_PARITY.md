@@ -412,3 +412,7 @@ In Developer mode, expand a task in Developer prompts. The Copy button beside ea
 ## Connected AI Assistants permissions (1.0.578)
 
 Mac native alerts and Windows companion dialogs offer Deny, Allow Once, Allow for Session and Always Allow in that order. Deny retains initial focus. Required save confirmations offer only Deny and Allow Once. Each button has a matching named, icon-bearing context menu. Both Settings pages show the remembered permissions in Plugin with Reset Assistant Permissions, available only when permissions are saved. Reset revokes active sessions, announces the change and returns focus to the plugin action. Permissions stay in the local user's desktop preferences.
+
+## Cancel Processing
+
+Project → AI Processing includes Cancel Processing in the active All Projects or editor window while that window has a cancellable operation. It shares the status button’s guarded command, stop icon, accessible name and context menu. Deny repeat requests while stopping. There is no additional shortcut.

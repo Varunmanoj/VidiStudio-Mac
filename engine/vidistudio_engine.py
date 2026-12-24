@@ -35,6 +35,7 @@ import youtube_metadata
 import youtube_audio
 import youtube_playback
 import process_control
+from process_control import ProcessingCancelled
 import audio_sources
 import import_assets
 import output_languages
@@ -50,9 +51,6 @@ class ExportAlreadyExists(ValueError):
         self.relative = relative
         super().__init__('An export with these options already exists. Confirm replacement to overwrite it.')
 
-
-class ProcessingCancelled(Exception):
-    pass
 
 def cancel_processing(signum, frame):
     raise ProcessingCancelled("Processing cancelled. Completed results are saved.")
@@ -177,6 +175,7 @@ def tool(name):
 
 
 def run(args, timeout=3600, export_progress=None, progress_key="exportProgress"):
+    process_control.check_cancelled()
     if export_progress:
         args = [args[0], '-progress', 'pipe:1', '-nostats', '-stats_period', '0.25', *args[1:]]
     process = subprocess.Popen([str(x) for x in args], stdout=subprocess.PIPE,
@@ -219,6 +218,7 @@ def run(args, timeout=3600, export_progress=None, progress_key="exportProgress")
             last_fraction = start
             emit(message, **{progress_key: start})
             while len(closed) < 2:
+                process_control.check_cancelled()
                 if time.monotonic() >= deadline:
                     raise subprocess.TimeoutExpired(args, timeout)
                 try:
@@ -245,7 +245,17 @@ def run(args, timeout=3600, export_progress=None, progress_key="exportProgress")
                 raise ValueError(stderr or f'Command failed: {Path(args[0]).name}')
             emit(message, **{progress_key: end})
             return ''
-        stdout, stderr = process.communicate(timeout=timeout)
+        deadline = time.monotonic() + timeout
+        while True:
+            process_control.check_cancelled()
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise subprocess.TimeoutExpired(args, timeout)
+            try:
+                stdout, stderr = process.communicate(timeout=min(remaining, .25))
+                break
+            except subprocess.TimeoutExpired:
+                pass
         if process.returncode:
             raise ValueError(stderr[-2000:] or f'Command failed: {Path(args[0]).name}')
         return stdout
@@ -1679,7 +1689,7 @@ def narration_fit_error_message(index, actual, available):
     return f'AD segment {index} takes {actual:.1f}s but has {available:.1f}s. Shorten its text or extend its gap.'
 
 
-def synthesize(root,p,segment=None,changed=False,regenerate_all=False,segments=None):
+def synthesize(root,p,segment=None,changed=False,regenerate_all=False,segments=None,*,assistant=None):
     # Accept one segment for compatibility and a list for bulk generation.
     selected_segments = set(segments or [])
     if isinstance(segment, str) and segment:
@@ -1692,6 +1702,9 @@ def synthesize(root,p,segment=None,changed=False,regenerate_all=False,segments=N
     cues = validate_cues(p['cues'],p['duration'],p['transcript'])
     if not cues: raise ValueError('Create audio description segments first.')
     cfg = provider_policy.speech_settings(config(), p)
+    report = assistant.report if assistant else emit
+    if assistant and (not changed or narration_engine(cfg) not in ('system', 'windows-core', 'piper')):
+        raise ValueError('Choose an on-device narration voice.')
     if cfg.get('ttsMode') == 'openai':
         openai_adapter.preflight(cfg, 'tts_audio')
     signature = narration_signature(cfg, p)
@@ -1718,7 +1731,7 @@ def synthesize(root,p,segment=None,changed=False,regenerate_all=False,segments=N
         p['narrationVoice'] = voice_name
         p['cues'] = cues
         save(root,p)
-        emit('Updated primary narration voice for full regeneration',
+        report('Updated primary narration voice for full regeneration',
              narrationPrimaryVoiceUpdated=True, project=str(root))
     preserve_existing_usable = changed
     queued_ids = [
@@ -1733,8 +1746,9 @@ def synthesize(root,p,segment=None,changed=False,regenerate_all=False,segments=N
     for i,c in enumerate(cues):
         if selected_segments and c['id'] not in selected_segments: continue
         if preserve_existing_usable and narration_audio_is_usable(root, c): continue
+        if assistant: assistant.before_segment()
         attempted += 1
-        emit(
+        report(
             f'Creating narration for description {i+1} of {len(cues)}',
             progress=(attempted-1)/total_to_attempt,
             narratingSegment=c['id'],
@@ -1792,11 +1806,13 @@ def synthesize(root,p,segment=None,changed=False,regenerate_all=False,segments=N
             c['audioEngine'] = engine_name; c['audioVoice'] = voice_name
             c['audioOrigin'] = 'generated'; c.pop('audioSourceName', None)
             c['audioStart'] = c['start']; c['audioEnd'] = c['end']; c.pop('audioError', None)
+            if assistant: assistant.before_segment()
             p['cues'] = cues; save(root,p)
+            if assistant: assistant.saved()
             generated += 1
             if previous_audio and previous_audio != name and previous_audio not in language_results.referenced_paths(p) and not any(item.get('audio') == previous_audio for item in cues):
                 local(root, previous_audio).unlink(missing_ok=True)
-            emit(
+            report(
                 f'Completed narration for description {i+1} of {len(cues)}',
                 progress=attempted/total_to_attempt,
                 narratedSegment=c['id'],
@@ -1815,10 +1831,12 @@ def synthesize(root,p,segment=None,changed=False,regenerate_all=False,segments=N
             # A single description must not stop the rest of the narration run.
             output.unlink(missing_ok=True)
             c['audioError'] = safe_error(exc)
+            if assistant: assistant.before_segment()
             p['cues'] = cues; save(root,p)
+            if assistant: assistant.saved()
             failures.append({'index': i+1, 'start': round(c['start'],3), 'end': round(c['end'],3),
                              'duration': round(c['end']-c['start'],3), 'reason': c['audioError']})
-            emit(
+            report(
                 f"Description {i+1} needs attention: {c['audioError']}",
                 warning=True,
                 narratedSegment=c['id'],
@@ -1831,10 +1849,10 @@ def synthesize(root,p,segment=None,changed=False,regenerate_all=False,segments=N
             textfile.unlink(missing_ok=True)
             if raw is not None: raw.unlink(missing_ok=True)
     if failures:
-        emit(f'Narration finished. {len(failures)} of {attempted} description(s) need attention.',
+        report(f'Narration finished. {len(failures)} of {attempted} description(s) need attention.',
              narrationFailures=failures, narrationGenerated=generated)
     else:
-        emit(f'Narration finished for {generated} description(s).', narrationGenerated=generated)
+        report(f'Narration finished for {generated} description(s).', narrationGenerated=generated)
 
 
 def narration_audio_needs_regeneration(cue):
@@ -3604,8 +3622,8 @@ def main():
         try:
             preflight_analysis(args, root, p)
             language_results.run(args, root, p, core, dispatch_project)
-        except import_assets.ImportIssue:
-            # Waiting for a choice is not a project change or a failed result.
+        except (import_assets.ImportIssue, ProcessingCancelled):
+            # A stopped operation does not mark completed results as failed.
             raise
         except BaseException as exc:
             p['status'] = 'Needs attention'; p['error'] = safe_error(exc); save(root, p)

@@ -26,7 +26,7 @@ if __name__ == '__main__':
         ffmpeg = engine.parent/'media'/'ffmpeg'
         subprocess.run([str(ffmpeg) if ffmpeg.is_file() else shutil.which('ffmpeg') or 'ffmpeg',
                         '-nostdin', '-loglevel', 'error', '-f', 'lavfi', '-i', 'color=c=blue:s=320x180:r=24',
-                        '-f', 'lavfi', '-i', 'sine=frequency=440:sample_rate=48000', '-t', '4',
+                        '-f', 'lavfi', '-i', 'anullsrc=r=48000', '-t', '4',
                         '-c:v', 'libx264', '-c:a', 'aac', str(media)], check=True, timeout=30)
         subprocess.run([engine, 'import-video', '--library', library, '--video', media],
                        check=True, timeout=30, stdout=subprocess.DEVNULL)

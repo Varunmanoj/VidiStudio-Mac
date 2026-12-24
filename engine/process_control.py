@@ -5,6 +5,10 @@ import subprocess
 from pathlib import Path
 
 
+class ProcessingCancelled(Exception):
+    pass
+
+
 def child_environment():
     """Media, system-speech, downloader and cleanup processes need no provider keys."""
     return {name: value for name, value in os.environ.items()
@@ -14,7 +18,7 @@ def child_environment():
 def check_cancelled():
     marker = os.environ.get('VIDISTUDIO_CANCEL_FILE')
     if marker and Path(marker).exists():
-        raise RuntimeError('Processing cancelled. Completed results are saved.')
+        raise ProcessingCancelled('Processing cancelled. Completed results are saved.')
 
 
 def stop_worker(process):

@@ -65,6 +65,8 @@ def language_options(project, req):
 
 def approval(name, req):
     """Only trusted wording and catalog names enter the native confirmation."""
+    if name == 'generate_narration':
+        return 'Generate missing or changed narration with the on-device voice'
     if name == 'select_project_language':
         action = 'View project language'
     elif isinstance(req, ChooseResult):
@@ -269,7 +271,7 @@ def apply(project, name, req, authorize):
     if name in ('list_saved_results','get_saved_result','list_target_languages'):
         return read(project,name,req)
     if project.read_only:
-        raise Failure('Select a local video project with get_active_project_context and its library_project_id before changing a saved result.')
+        raise Failure('Select a project with local video using get_active_project_context and its library_project_id before changing a saved result.')
     if req.project_id != project.handle or req.project_revision != project.rev:
         raise Failure(CONFLICT)
     code=language(req.language)
