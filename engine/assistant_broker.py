@@ -52,6 +52,7 @@ class Session:
         self.library_choices = {}  # Session IDs -> (native token, displayed name, source).
         self.library_selected = None
         self.editor_bound = False
+        self.library_editing = False
         self.selected = None
         self.unsupported = False
         self.interactive = False
@@ -69,7 +70,7 @@ class Session:
         if run and run.active:
             run.stop(failed)
             self.discard_analysis_media()
-            event('analysis', project=run.identity, status=run.message, session=self.id, state=run.state)
+            event('analysis', project=run.identity, folder=self.project[0] if self.project else None, status=run.message, session=self.id, state=run.state)
 
     def discard_analysis_media(self):
         for key, job in list(self.jobs.items()):
@@ -90,6 +91,7 @@ class Session:
         self.project = None
         self.selected = self.library_selected = None
         self.editor_bound = False
+        self.library_editing = False
         self.handle = secrets.token_hex(16)
         self.unsupported = unsupported
 
@@ -105,6 +107,8 @@ class Broker:
     def __init__(self, core, version):
         self.core, self.version = core, version
         self.listener = ipc.Listener()
+        self.model_lookup = threading.Lock()
+        self.model_catalog = None
         self.sessions = {}
         self.pending = {}
         self.stopped = threading.Event()
@@ -137,7 +141,7 @@ class Broker:
         key = secrets.token_hex(12)
         reply = self.pending[key] = concurrent.futures.Future()
         try:
-            if action in ('library_check', 'library_approve'):
+            if session.library_selected and action != 'library':
                 params['library_target'] = session.library_choices[session.library_selected][0]
             elif session.selected and action != 'library':
                 params['target'] = session.choices[session.selected]
@@ -222,7 +226,7 @@ class Broker:
             raise Failure(STALE_LIBRARY)
         if name not in LIBRARY_READS or getattr(req, 'open_project_id', None):
             raise Failure(READ_ONLY)
-        if session.analysis and session.analysis.active:
+        if session.analysis and session.analysis.active and token != session.library_selected:
             raise Failure('Finish or cancel the active analysis before switching to a library project.')
         if session.library_selected != token:
             session.release_project()
@@ -263,6 +267,19 @@ class Broker:
         self.publish()
         return result, None
 
+    def bind_library_edit(self, session, token, req):
+        # An ID from a saved read identifies the destination, never the grant.
+        if req.open_project_id or token not in session.library_choices:
+            raise Failure(STALE_LIBRARY)
+        if session.library_choices[token][2] != 'local':
+            raise Failure(LOCAL_ONLY)
+        if not session.library_editing or token != session.library_selected:
+            if session.analysis and session.analysis.active:
+                raise Failure('Finish or cancel the active analysis before changing projects.')
+            session.release_project()
+            session.library_selected = token
+            self.publish()
+
     def bind_choice(self, session, name, req):
         choice = getattr(req, 'open_project_id', None)
         if choice is not None and choice not in session.choices:
@@ -284,12 +301,42 @@ class Broker:
         elif choice and choice != session.selected:
             raise Failure(STALE)
 
+    def media_models(self, req):
+        from model_catalog import openai_input_catalog
+        with self.model_lookup:
+            cached = bool(self.model_catalog and not req.refresh and time.monotonic() < self.catalog_expires)
+            if not cached:
+                report = openai_input_catalog()
+                if not report:
+                    raise Failure('Could not verify OpenAI model documentation. Check the connection and retry. Model support is unknown.')
+                self.model_catalog = report
+                self.catalog_expires = time.monotonic() + (30 if report['unverified'] else 300)
+            report = self.model_catalog
+
+        def matches(row):
+            audio = row['audio_input']
+            video = row['video_input'] or row['video_read']
+            return {'audio': audio, 'video': video, 'either': audio or video,
+                    'direct_both': audio and row['video_input'], 'both': audio and video}[req.input_type]
+
+        message = ('OpenAI API documentation only. ChatGPT availability and account access are unknown. '
+                   'Distinguish live video input from video_read for files. Cite the model pages.')
+        if report['unverified']:
+            message += ' Partial check. Missing cards do not establish lack of support.'
+        return dict(report, cached=cached, models=[row for row in report['models'] if matches(row)], message=message)
+
     def invoke(self, session, name, args):
         session.check()
         req = validate(name, args)
+        if name == 'check_openai_media_models':
+            report = self.media_models(req)
+            session.check()
+            return report, None
         if name == 'get_connection_status':
-            reading = session.library_selected is not None
-            if reading:
+            reading = session.library_selected is not None and not session.library_editing
+            if session.library_editing:
+                state, message = 'authorized', 'Local library project selected. Repeat its library_project_id on analysis and saves.'
+            elif reading:
                 state, message = 'library_read', 'Reading saved content only. Pass the same library_project_id on each read. ' + READ_ONLY
             elif not self.editor_open:
                 state, message = 'library', CHOOSE_LIBRARY
@@ -304,7 +351,8 @@ class Broker:
             return dict(available=True, editor_open=self.editor_open, local_editor_open=self.local_editor_open,
                         active_project_supported=self.active_project_supported, multiple_projects=self.multiple_projects,
                         app_version=self.version, version=VERSION, authorized=sorted(session.granted),
-                        analysis_available=self.active_project_supported and not reading, library_read_only=reading,
+                        analysis_available=session.library_editing or (self.active_project_supported and not reading),
+                        library_read_only=reading, library_editing=session.library_editing,
                         state=state, message=message), None
         if not session.interactive:
             session.interactive = True
@@ -318,16 +366,26 @@ class Broker:
             return self.listing(session, req), None
         if name in LIBRARY_READS and getattr(req, 'library_project_id', None):
             return self.read_library(session, name, req)
-        if session.library_selected and name != 'get_active_project_context':
-            raise Failure(CHOOSE_LIBRARY if name in LIBRARY_READS else READ_ONLY)
-        if not self.editor_open:
-            raise Failure(CHOOSE_LIBRARY if name in LIBRARY_READS else NO_PROJECT)
-        if not self.local_editor_open:
-            raise Failure(LOCAL_ONLY)
-        if (not self.active_project_supported and self.multiple_projects and name == 'get_active_project_context'
-                and not req.open_project_id):
-            raise Failure(LOCAL_ONLY + ' ' + CHOOSE)
-        self.bind_choice(session, name, req)
+        token = getattr(req, 'library_project_id', None)
+        if name == 'get_active_project_context' and token:
+            self.bind_library_edit(session, token, req)
+        elif session.library_editing and name != 'get_active_project_context':
+            if name in WRITES or name == 'analyze_video':
+                if token != session.library_selected or req.open_project_id:
+                    raise Failure(STALE_LIBRARY)
+        else:
+            if token:
+                raise Failure(READ_ONLY if session.library_selected else STALE_LIBRARY)
+            if session.library_selected and name != 'get_active_project_context':
+                raise Failure(CHOOSE_LIBRARY if name in LIBRARY_READS else READ_ONLY)
+            if not self.editor_open:
+                raise Failure(CHOOSE_LIBRARY if name in LIBRARY_READS else NO_PROJECT)
+            if not self.local_editor_open:
+                raise Failure(LOCAL_ONLY)
+            if (not self.active_project_supported and self.multiple_projects and name == 'get_active_project_context'
+                    and not req.open_project_id):
+                raise Failure(LOCAL_ONLY + ' ' + CHOOSE)
+            self.bind_choice(session, name, req)
         if (name in WRITES or name == 'analyze_video') and req.project_id != session.handle:
             raise Failure(CONFLICT)
         current, _ = self.request(session, 'check', writing=name in WRITES)
@@ -348,8 +406,8 @@ class Broker:
         needed = scopes(name, req) - session.granted
         # Changing a version, restoring an edit or transferring text needs a
         # fresh, destination-specific confirmation even in a single editor.
-        confirm_save = name in RESULT_WRITES or self.multiple_projects and name in WRITES
-        if self.multiple_projects:
+        confirm_save = name in RESULT_WRITES or (self.multiple_projects or bool(session.library_selected)) and name in WRITES
+        if self.multiple_projects or session.library_selected:
             needed.discard('write')
         if confirm_save:
             needed.add('write')
@@ -377,6 +435,8 @@ class Broker:
                 if choice == 'session' and not confirm_save:
                     session.granted.update(needed)
                 session.project = current
+                if name == 'get_active_project_context' and token:
+                    session.library_editing = True
                 session.unsupported = False
                 self.publish()
             if name == 'analyze_video':
@@ -388,7 +448,7 @@ class Broker:
                 video = Video(strategy='segmented', segment_ms=30000, overlap_ms=1000) if project.duration > 30000 else Video()
                 media = self.prepare_job(session, project, 'prepare_video_for_analysis', video)
                 session.analysis = run = Analysis(project,media.id)
-                event('analysis', project=identity, status=run.message, session=session.id, state=run.state)
+                event('analysis', project=identity, folder=folder, status=run.message, session=session.id, state=run.state)
                 return run.snapshot(), None
             if name == 'get_analysis_context':
                 if not run or req.job_id != run.id:
@@ -441,7 +501,7 @@ class Broker:
                     run.committed(project, result['kind'])
                     session.discard_analysis_media()
                     result['analysis'] = run.status()
-                event('saved', project=identity, result_kind=result['kind'], session=session.id, tool=name,
+                event('saved', project=identity, folder=folder, result_kind=result['kind'], session=session.id, tool=name,
                       status=run.message if ordered else None, state=run.state if ordered else None)
             return result, None
 

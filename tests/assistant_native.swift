@@ -52,6 +52,8 @@ import Foundation
                       text.contains(scope), text.contains("30 minutes"),
                       Set(buttons.map(\.title)).isSuperset(of: ["Deny", "Allow Once"]),
                       buttons.contains(where: { $0.title == "Allow for Session" }) != singleSave,
+                      buttons.contains(where: { $0.title == "Always Allow" }) != singleSave,
+                      singleSave || text.contains("all local assistants across projects"),
                       let button = buttons.first(where: { $0.title == choice }),
                       button.menu?.items.first?.image != nil else {
                     timer.invalidate()
@@ -87,6 +89,9 @@ import Foundation
             throw Failure("The temporary library must contain exactly one synthetic video.")
         }
         let service = ConnectedAssistants()
+        // macOS can reuse the test executable's preferences across temporary homes.
+        service.resetPermissions()
+        defer { service.resetPermissions() }
         service.registerLibrary(studio)
         service.launched()
         defer { service.stop() }
@@ -125,7 +130,12 @@ import Foundation
             }
             return value
         }
-        let listing = try await request("list_projects", decision: "Allow Once", scope: "All project names and source types")
+        _ = try await request("list_projects", decision: "Always Allow", scope: "All project names and source types")
+        guard ConnectedAssistants().remembered == ["projects"] else { throw Failure("Wrong persisted permission.") }
+        service.revokeAll()
+        try await Task.sleep(for: .milliseconds(200))
+        _ = try await request("get_connection_status")
+        let listing = try await request("list_projects")
         guard let listed = listing["projects"] as? [Message], listed.count == 1,
               Set(listed[0].keys) == ["name", "label", "source_type", "processing_supported", "read_supported", "library_project_id"],
               let readID = listed[0]["library_project_id"] as? String, readID.count == 32, readID != project.id,
@@ -153,6 +163,8 @@ import Foundation
         service.revokeAll()
         try await Task.sleep(for: .milliseconds(200))
         _ = try await request("get_connection_status")
+        service.resetPermissions()
+        guard ConnectedAssistants().remembered.isEmpty else { throw Failure("Reset did not clear permissions.") }
         let owner = UUID(), actions = EditorShortcutActions()
         actions.available = true
         studio.selectedID = project.id
@@ -160,7 +172,7 @@ import Foundation
         studio.projects[0].sourceType = "youtube"
         service.select(studio, studio, actions, owner)
         try await Task.sleep(for: .milliseconds(300))
-        let unsupported = "Editing and video processing require an open local video project."
+        let unsupported = "Only local video projects support editing and video processing."
         let unavailable = try await request("get_connection_status")
         let denied = try await request("get_active_project_context", denied: true)
         guard (unavailable["message"] as? String)?.contains("YouTube projects are readable") == true,
@@ -207,7 +219,7 @@ import Foundation
         try await wait("editor refresh") { studio.selected?.summary == "MCP test summary." && service.activity == "New version saved" }
         let approved = try await request("get_active_project_context",
             ["permissions":["transcript","results","audio","video","write"]],
-            decision:"Allow for Session", scope:"Save new versions")
+            decision:"Always Allow", scope:"Save new versions")
         var runInput: Message = ["project_id":handle, "language":language, "project_revision":approved["project_revision"]!]
         let start = try await request("analyze_video", runInput)
         guard let runID = start["job_id"] as? String, let run = start["analysis"] as? Message,
@@ -304,8 +316,8 @@ import Foundation
         guard let options = opened["projects"] as? [Message], options.count == 2,
               let token = options[1]["open_project_id"] as? String, options[1]["label"] as? String == choices[1].label,
               token != choices[1].id else { throw Failure("Missing temporary project choices.") }
-        let selected = try await request("get_active_project_context", ["open_project_id":token], decision:"Allow Once",
-                                         scope:"Project details", title:"Allow access to MCP Sample, Local video (2 of 2)?")
+        guard service.remembered.contains("write") else { throw Failure("Missing saved write scope.") }
+        let selected = try await request("get_active_project_context", ["open_project_id":token])
         guard service.activeToken == choices[1].id, let id = selected["project_id"], let revision = selected["project_revision"] else {
             throw Failure("Consent did not update the active project.")
         }
@@ -322,6 +334,26 @@ import Foundation
         let status = try await request("get_connection_status")
         guard status["editor_open"] as? Bool == false else { throw Failure("Closing the editor failed.") }
         _ = try await request("get_existing_summary", denied: true)
+        service.resetPermissions()
+        try await Task.sleep(for: .milliseconds(250))
+        try fs.removeItem(at: copy)
+        studio.reload()
+        _ = try await request("get_connection_status")
+        let closedListing = try await request("list_projects", decision:"Allow Once", scope:"All project names and source types")
+        guard let rows = closedListing["projects"] as? [Message],
+              let destination = rows.first(where: { $0["name"] as? String == "MCP Sample" })?["library_project_id"] as? String else {
+            throw Failure("Missing gallery destination.")
+        }
+        let galleryContext = try await request("get_active_project_context", ["library_project_id":destination],
+            decision:"Allow Once", scope:"Project details", title:"Allow access to MCP Sample, Local video?")
+        let galleryWrite: Message = ["library_project_id":destination, "project_id":galleryContext["project_id"]!,
+            "project_revision":galleryContext["project_revision"]!, "language":galleryContext["language"]!, "summary":"Closed project save."]
+        _ = try await request("save_generated_summary", galleryWrite, decision:"Allow Once", scope:"Save new versions",
+                              title:"Save summary in MCP Sample, Local video?")
+        let written = try JSONSerialization.jsonObject(with: Data(contentsOf: manifest)) as! Message
+        guard service.project == nil, written["summary"] as? String == "Closed project save." else {
+            throw Failure("Named gallery save failed or opened an editor.")
+        }
         let endpoint = "/private/tmp/vidistudio-\(getuid())/assistant-v1.sock"
         service.stop()
         try await wait("shutdown") { !fs.fileExists(atPath: endpoint) }

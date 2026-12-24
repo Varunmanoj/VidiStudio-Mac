@@ -13,6 +13,52 @@ import zipfile
 
 from assistant_contract import APP_TOOLS, TOOLS, VERSION
 
+# Short labels for desktop Settings, separate from the MCP instructions.
+TOOL_DESCRIPTIONS = {
+    'analyze_video': 'Generate all three results in order.',
+    'cancel_processing': 'Stop the current analysis.',
+    'check_openai_media_models': 'Check OpenAI video and audio support.',
+    'copy_results': 'Copy results without translating.',
+    'extract_audio_segment': 'Get audio from a time range.',
+    'extract_video_frames': 'Get still images from a time range.',
+    'get_active_project_context': 'Check the project before editing.',
+    'get_analysis_context': 'Get context for the next analysis step.',
+    'get_audio_descriptions': 'Read saved audio descriptions.',
+    'get_connection_status': 'Check the connection to Vidi Studio.',
+    'get_description_segment': 'Read one audio description.',
+    'get_dialogue_gaps': 'Find pauses between spoken lines.',
+    'get_existing_ocr': 'Read saved on-screen text.',
+    'get_existing_summary': 'Read the saved summary.',
+    'get_frame_at_timestamp': 'Get a frame at a specific time.',
+    'get_processing_capabilities': 'Check supported processing options.',
+    'get_processing_preferences': 'Read project processing settings.',
+    'get_processing_status': 'Check analysis progress.',
+    'get_project_details': 'Show project and video details.',
+    'get_saved_result': 'Read a specific saved version.',
+    'get_scene_boundaries': 'Find where scenes change.',
+    'get_transcript': 'Read the saved transcript.',
+    'get_transcript_segment': 'Read one transcript segment.',
+    'get_video_resource': 'Get access to the local video.',
+    'get_video_segment': 'Get a clip from a time range.',
+    'list_projects': 'Share the All Projects list.',
+    'list_saved_results': 'List saved versions by language.',
+    'list_target_languages': 'Show available translation languages.',
+    'prepare_video_for_analysis': 'Prepare local media for analysis.',
+    'redo_segment_edit': 'Reapply an undone edit.',
+    'save_generated_descriptions': 'Save a new audio description version.',
+    'save_generated_ocr': 'Save detected on-screen text.',
+    'save_generated_summary': 'Save a new summary version.',
+    'save_generated_transcript': 'Save a new transcript version.',
+    'select_project_language': 'Switch the project language.',
+    'select_saved_result': 'Choose the active saved version.',
+    'translate_results': 'Save translations in another language.',
+    'undo_segment_edit': 'Reverse the last segment edit.',
+    'update_description_segments': 'Edit selected audio descriptions.',
+    'update_ocr_segments': 'Edit selected on-screen text.',
+    'update_transcript_segments': 'Edit selected transcript segments.',
+    'validate_description_timing': 'Check audio description timings.',
+}
+
 NAME = 'vidi-studio'
 MARKET = 'vidi-studio-local'
 REGISTRY = '.agents/plugins/marketplace.json'
@@ -307,6 +353,7 @@ def main(add, remove=False):
     elif add and result['plugin'].startswith('Installed locally'):
         client_action(home, 'add', catalog(home)[2]['name'])
         result = inspect(home, payload)
+    result['tool_descriptions'] = TOOL_DESCRIPTIONS
     result['library_tools'] = sorted(APP_TOOLS)
     result['editor_tools'] = sorted(set(TOOLS) - APP_TOOLS)
     print(json.dumps(result),flush=True)

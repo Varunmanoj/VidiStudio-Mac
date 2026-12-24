@@ -18,6 +18,9 @@ import AppKit
         let output = URL(fileURLWithPath: CommandLine.arguments[2], isDirectory: true)
         try FileManager.default.createSymbolicLink(at: resources.appendingPathComponent("Engine"),
                                                   withDestinationURL: installed.deletingLastPathComponent())
+        // Process-local defaults exercise the wrapping summary and reset control
+        // without persisting any permissions or connecting a broker.
+        UserDefaults.standard.register(defaults: ["assistantAlwaysAllowed.v1": ["projects", "transcript", "frames", "results", "audio", "video", "write"]])
         var checked = 0
         for width: CGFloat in [520, 740] {
             for dark in [false, true] {
@@ -40,7 +43,7 @@ import AppKit
                         if !service.checking && service.toolReport != nil { break }
                     }
                     precondition(!service.ready && service.project == nil)
-                    guard let report = service.toolReport, report.tools == 41, report.gallery == 16,
+                    guard let report = service.toolReport, report.tools == 42, report.gallery == 17,
                           AssistantSettings.prompts.count == 11, AssistantSettings.prompts.first?.0 == "Analyze This Video" else {
                         throw Failure("Missing packaged tool check.")
                     }
@@ -70,8 +73,8 @@ import AppKit
                     }
                     visit(host)
                     let expected = [service.toolStatus]
-                    precondition(report.library_tools.count == 16 && report.editor_tools.count == 25)
-                    precondition(report.library_tools.contains("get_project_details") &&
+                    precondition(report.library_tools.count == 17 && report.editor_tools.count == 25)
+                    precondition(report.library_tools.contains("check_openai_media_models") && report.library_tools.contains("get_project_details") &&
                                  report.library_tools.contains("get_transcript") &&
                                  report.editor_tools.contains("save_generated_summary"))
                     var frames: [NSRect] = []
@@ -132,6 +135,24 @@ import AppKit
                             throw Failure("Prompts expansion \(expand) failed in \(prefix), \(contentHeight) vs \(collapsedHeight).")
                         }
                     }
+                    let names = report.library_tools + report.editor_tools
+                    guard Set(report.tool_descriptions.keys) == Set(names),
+                          report.tool_descriptions["list_projects"] == "Share the All Projects list." else {
+                        throw Failure("Incomplete tool descriptions.")
+                    }
+                    let expanded = NSHostingView(rootView: Form {
+                        AssistantSettings(developerMode: developer, promptsExpanded: prompts, toolsExpanded: true)
+                    }.formStyle(.grouped).environment(\.colorScheme, dark ? .dark : .light))
+                    window.contentView = expanded
+                    expanded.frame = rect
+                    try await Task.sleep(for: .milliseconds(580))
+                    expanded.layoutSubtreeIfNeeded()
+                    contentHeight = 0
+                    visit(expanded)
+                    guard contentHeight > rect.height, let table = expanded.bitmapImageRepForCachingDisplay(in: expanded.bounds)
+                    else { throw Failure("Missing scrollable tools table.") }
+                    expanded.cacheDisplay(in: expanded.bounds, to: table)
+                    try table.representation(using: .png, properties: [:])!.write(to: output.appendingPathComponent(prefix + "-tools.png"))
                     checked += 1
                     window.close()
                 }

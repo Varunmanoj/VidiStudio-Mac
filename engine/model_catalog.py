@@ -76,3 +76,48 @@ def discover_gemini_models(available):
 @lru_cache(maxsize=16)
 def verified_gemini_capability(name):
     return discover_gemini_models({name}).get(name)
+
+
+OPENAI_DOCS = 'https://developers.openai.com/api/docs/'
+
+
+def openai_input_record(model, card):
+    """Read only typed declarations on the matching public model card."""
+    if not re.search(r'^Model ID: \x60' + re.escape(model) + r'\x60[ \t]*$', card, re.M):
+        return None
+    sections = {section.partition('\n')[0].strip(): section.partition('\n')[2]
+                for section in re.split(r'^## ', card, flags=re.M)}
+    match = re.search(r'^- Input modalities: ([a-z, ]+)$', sections.get('Model details', ''), re.M)
+    if not match:
+        return None
+    inputs = {part.strip() for part in match[1].split(',')}
+    if not inputs or not inputs <= {'text', 'audio', 'image', 'video'}:
+        return None
+    tools = sections.get('Supported tools', '').splitlines()
+    endpoints = sections.get('Endpoints', '').splitlines()
+    return dict(model_id=model, audio_input='audio' in inputs, video_input='video' in inputs,
+                video_read='- video_read' in tools,
+                live_video='video' in inputs and '| Live | \x60v1/live/sessions\x60 | Supported |' in endpoints,
+                source=OPENAI_DOCS + 'models/' + model)
+
+
+def openai_input_catalog():
+    """No caller-provided URL, credentials, account model inventory or project data."""
+    from datetime import datetime, timezone
+    with public_cards(OPENAI_DOCS) as read:
+        index = read('models.md')
+        names = dict.fromkeys(re.findall(r'^\- \[[^\]\n]+\]\(/api/docs/models/([a-z0-9][a-z0-9.-]{0,94})\.md\)', index, re.M))
+        if not names or len(names) > 160:
+            return None
+
+        def inspect(name):
+            return openai_input_record(name, read('models/' + name + '.md'))
+
+        with ThreadPoolExecutor(max_workers=5) as pool:
+            cards = dict(zip(names, pool.map(inspect, names)))
+    verified = [card for card in cards.values() if card]
+    if not verified:
+        return None
+    return dict(source=OPENAI_DOCS + 'models', checked_at=datetime.now(timezone.utc).isoformat(timespec='seconds'),
+                verified_count=len(verified), unverified=[name for name, card in cards.items() if not card],
+                models=verified)

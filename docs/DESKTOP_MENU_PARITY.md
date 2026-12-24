@@ -4,11 +4,13 @@
 
 Suggested prompts starts collapsed. Its first entry copies Analyze This Video. Its Copy button and icon-bearing menu invoke the same action. All eleven Copy actions, including Saved Results, Copy Results and Copy and Translate, expose the same accessible purpose and context action. Version and language approvals offer Deny and Allow Once with matching icon-bearing menu actions. Progress text is read-only in the editor and Settings. Existing Disconnect, Revoke All Connections and Clear Temporary Files actions use their original menus and end pending work.
 
-When several editors are open the assistant asks which one to use in chat.
+If the destination is unclear, the assistant asks which local project to use in chat. No editor is required.
 
 From All Projects and a project editor, Project → AI Processing → Connected AI Assistant (MCP) opens Settings → Connected AI Assistants, immediately after AI in the sidebar. It follows AI Provider Settings… and precedes Narration Settings…. The link icon and command ID `assistant-settings` identify the same destination in AI settings. Command+Option+Shift+M on Mac and Ctrl+Alt+Shift+M on Windows open it even when offline or disconnected. Opening this page never starts generation.
 
 Use matching icon-bearing context menus for install, update, retry, delete, confirmation, cancellation and each Copy action. Both disclosures have checked menu items.
+
+In Connected AI Assistants → MCP tools, each row and its **Copy Tool Name** context menu command (copy icon) copy the same tool identifier. Both support keyboard access without requesting project data or running a tool.
 
 Closing the app ends all connections. Temporary media expires automatically.
 
@@ -406,3 +408,7 @@ On Mac and Windows, Select All in Content types and its Select All Content Types
 ### Developer prompt fields
 
 In Developer mode, expand a task in Developer prompts. The Copy button beside each field label and its context menu copy the current field text. Keyboard and screen-reader users get the task and field in the action name. Empty fields disable copying. Focus stays in the dialog and the app announces the result without reading out prompt content.
+
+## Connected AI Assistants permissions (1.0.578)
+
+Mac native alerts and Windows companion dialogs offer Deny, Allow Once, Allow for Session and Always Allow in that order. Deny retains initial focus. Required save confirmations offer only Deny and Allow Once. Each button has a matching named, icon-bearing context menu. Both Settings pages show the remembered permissions in Plugin with Reset Assistant Permissions, available only when permissions are saved. Reset revokes active sessions, announces the change and returns focus to the plugin action. Permissions stay in the local user's desktop preferences.

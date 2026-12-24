@@ -1,6 +1,6 @@
-"""Verify a trusted local Vidi Studio build in an isolated Codex host. Practice uses a temporary thread. No model turns."""
+"""Verify a trusted local Vidi Studio build in an isolated Codex host. Practice uses a temporary thread. No online model calls."""
 import argparse
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 import json
 import os
 from pathlib import Path, PurePosixPath
@@ -80,37 +80,38 @@ def desktop_fixture(home, engine, env):
 def lifecycle(home, engine, env, rpc):
     """Poll the same app-server instance, including the original closed state."""
     from itertools import count
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]/'engine'))
+    from assistant_contract import TOOLS
     requests = count(10)
-    def expect(number):
+    thread = rpc('thread/start', dict(cwd=str(home), ephemeral=True), next(requests))['thread']['id']
+    def expect(connected, opened=False, local=False):
+        number = len(TOOLS) if connected else 0
         deadline = time.monotonic()+17
         while True:
             servers = rpc('mcpServerStatus/list', {}, next(requests))['data']
             server, = [s for s in servers if s['name'] == 'vidistudio']
             actual = len(server['tools'])
-            if not server.get('toolsError') and actual == number:
-                if number == 16:
-                    assert set(server['tools']) == {
-                        'get_connection_status', 'get_processing_capabilities', 'list_projects', 'get_project_details',
-                        'get_processing_preferences', 'list_saved_results', 'get_saved_result', 'list_target_languages',
-                        'get_transcript', 'get_transcript_segment', 'get_existing_summary', 'get_audio_descriptions',
-                        'get_description_segment', 'get_existing_ocr', 'get_dialogue_gaps', 'validate_description_timing'}
-                print('Host reports', actual, 'tools.', flush=True)
+            # The unchanged count alone cannot tell us whether the host saw
+            # the transition. Read this thread's live state before moving on.
+            resource = rpc('mcpServer/resource/read', dict(server='vidistudio', threadId=thread,
+                            uri='vidistudio://connection/status'), next(requests))
+            state = json.loads(resource['contents'][0]['text'])
+            observed = (state['available'], state['editor_open'], state['local_editor_open'])
+            if (not server.get('toolsError') and actual == number
+                    and observed == (connected, opened, local)):
+                if connected:
+                    assert set(server['tools']) == set(TOOLS)
+                assert state['analysis_available'] == local
+                print('Host reports', actual, 'tools. Connected, editor, local:', observed, flush=True)
                 return
             if time.monotonic() >= deadline:
-                raise AssertionError(f'Expected {number} tools, host reported {actual}.')
+                raise AssertionError(f'Expected {number} tools, host reported {actual} with state {observed}.')
             time.sleep(1)
     with desktop_fixture(home, engine, env) as editor:
-        editor(False)
-        expect(16)
-        editor(True)
-        expect(41)
-        editor(True, local=False)
-        expect(16)
-        editor(True)
-        expect(41)
-        editor(False)
-        expect(16)
-    expect(0)
+        for opened, local in [(False, False), (True, True), (True, False), (True, True), (False, False)]:
+            editor(opened, local)
+            expect(True, opened, local)
+    expect(False)
     print('PASS: host discovery with simulated gallery, local and YouTube editors and app close. No project opened.')
 
 
@@ -154,7 +155,71 @@ def practice(home, engine, archive, rpc):
     print('PASS: ephemeral host thread, real local tools, media, all three result saves and context. No model turn.')
 
 
-def check(home, args):
+@contextmanager
+def chat_catalog(home):
+    """Run one scripted turn against loopback. No provider, project access or tool invocation."""
+    from http.server import BaseHTTPRequestHandler, HTTPServer
+    import re
+
+    # mcpServerStatus/list can report every tool even when the chat drops
+    # definitions. Inspect the same deferred inventory used by the assistant.
+    observed = []
+    expression = ('text(ALL_TOOLS.map(t => t.name)'
+                  '.filter(name => name.startsWith("mcp__vidistudio__")))')
+    class Response(BaseHTTPRequestHandler):
+        def log_message(self, *args):
+            pass
+
+        def do_POST(self):
+            request = json.loads(self.rfile.read(int(self.headers['Content-Length'])))
+            outputs = [item for item in request['input'] if item.get('call_id') == 'catalog'
+                       and item['type'] == 'custom_tool_call_output']
+            if outputs:
+                observed.extend(re.findall(r'mcp__vidistudio__([a-z0-9_]+)', json.dumps(outputs)))
+                item = dict(type='message', id='msg_1', role='assistant',
+                            content=[dict(type='output_text', text='Done.')])
+            else:
+                item = dict(type='custom_tool_call', name='exec', id='ct_1',
+                            call_id='catalog', input=expression)
+            response = dict(id='resp_2' if outputs else 'resp_1')
+            self.send_response(200)
+            self.send_header('Content-Type', 'text/event-stream')
+            self.end_headers()
+            for event in [dict(type='response.created', response=response),
+                          dict(type='response.output_item.added', output_index=0, item=item),
+                          dict(type='response.output_item.done', output_index=0, item=item),
+                          dict(type='response.completed', response=dict(response, output=[item]))]:
+                self.wfile.write(f"event: {event['type']}\ndata: {json.dumps(event)}\n\n".encode())
+
+    # Only the temporary profile has this provider. Install the plugin through
+    # its marketplace, since a standalone MCP registration has different limits.
+    with HTTPServer(('127.0.0.1', 0), Response) as server:
+        config = home/'.codex'/'config.toml'
+        config.parent.mkdir(exist_ok=True)
+        with config.open('x', encoding='utf-8') as file:
+            file.write(f'''model_provider="fixture"
+model="gpt-5.4"
+[model_providers.fixture]
+name="fixture"
+base_url="http://127.0.0.1:{server.server_port}/v1"
+wire_api="responses"
+[features]
+code_mode=true
+code_mode_only=true
+''')
+        # The live Mac app holds its presence lock in the real user's home.
+        # The isolated host needs its own marker. Windows uses a session event.
+        with desktop_presence(home) if sys.platform == 'darwin' else nullcontext():
+            worker = threading.Thread(target=server.serve_forever, daemon=True)
+            worker.start()
+            try:
+                yield observed
+            finally:
+                server.shutdown()
+                worker.join()
+
+
+def check(home, args, observed=None):
     env = {k:v for k,v in os.environ.items() if k.upper() in (
         'PATH','TMPDIR','LANG','LC_ALL','USER','LOGNAME','SYSTEMROOT','WINDIR','TEMP','TMP','COMSPEC','PATHEXT')}
     env.update(VIDISTUDIO_SETUP_ISOLATED='1', HOME=str(home), USERPROFILE=str(home), CODEX_HOME=str(home/'.codex'),
@@ -187,7 +252,7 @@ def check(home, args):
     if verifier:
         status = json.loads(run(verifier, 'assistant-check'))
         assert status['cached'], 'Vidi Studio could not recognize the desktop client copy.'
-        assert (status['tools'], status['gallery']) == (41, 16)
+        assert (status['tools'], status['gallery']) == (42, 17)
     print('PASS: isolated marketplace installation and enabled copy',flush=True)
 
     with subprocess.Popen([codex,'app-server','--listen','stdio://'], env=env, cwd=home,
@@ -228,7 +293,20 @@ def check(home, args):
             assert not server.get('toolsError') and len(server['tools']) == args.expect
             print('PASS: nine skills, one responsive stdio server, dynamic discovery, connection resource,',
                   args.expect, 'available tools. No model or chat used.')
-            if args.practice:
+            if observed is not None:
+                sys.path.insert(0, str(Path(__file__).resolve().parents[1]/'engine'))
+                from assistant_contract import TOOLS
+                assert set(server['tools']) == set(TOOLS)
+                thread = rpc('thread/start', dict(cwd=str(home), ephemeral=True, sandbox='read-only'), 4)['thread']
+                rpc('turn/start', dict(threadId=thread['id'], input=[dict(type='text', text='List tool names')]), 5)
+                for line in child.stdout:
+                    if json.loads(line).get('method') == 'turn/completed':
+                        break
+                else:
+                    raise RuntimeError('Host exited before completing the catalog check.')
+                assert sorted(observed) == sorted(TOOLS), (len(observed), set(TOOLS) ^ set(observed))
+                print('PASS: chat exposed all', len(observed), 'Vidi Studio tools by exact name.')
+            elif args.practice:
                 practice(home, args.lifecycle_engine.resolve(strict=True), args.practice, rpc)
             elif args.lifecycle_engine:
                 lifecycle(home, args.lifecycle_engine.resolve(strict=True), env, rpc)
@@ -251,7 +329,13 @@ if __name__ == '__main__':
     parser.add_argument('--lifecycle-engine', type=Path,
                         help='Simulate desktop presence with this installed broker. Quit or disable Vidi Studio first.')
     parser.add_argument('--practice',type=Path,help='Use only a trusted practice ZIP and --lifecycle-engine with an ephemeral test thread.')
+    parser.add_argument('--chat-catalog', action='store_true',
+                        help='Compare the chat tool inventory with the server while Vidi Studio is running.')
     args = parser.parse_args()
+    if args.chat_catalog:
+        if args.lifecycle_engine or args.expect not in (0, 42):
+            parser.error('The chat check requires a running app and a connected catalog.')
+        args.expect = 42
     if args.practice and not args.lifecycle_engine:
         parser.error('A practice run requires --lifecycle-engine.')
     if args.lifecycle_engine and args.expect:
@@ -262,7 +346,8 @@ if __name__ == '__main__':
         args.engine = args.engine.resolve(strict=True)
     folder = Path(tempfile.mkdtemp(prefix='Vidi local plugin ')).resolve()
     try:
-        check(folder,args)
+        with chat_catalog(folder) if args.chat_catalog else nullcontext() as observed:
+            check(folder, args, observed)
     finally:
         # A Windows process may still be releasing its executable or a cache file.
         for attempt in range(30):

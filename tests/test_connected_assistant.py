@@ -67,7 +67,7 @@ class Host:
                                           label=f'{name}, Local video ({n} of {len(collection)})'))
                     answer.update(choice=self.choice if data['ask'] else 'allow',
                                   projects=items[data['offset']:][:data['limit']], total=len(items))
-                if data['event'] in ('library_check', 'library_approve'):
+                if data.get('library_target'):
                     selected = self.library.get(data.get('library_target'))
                     if not selected:
                         answer['choice'] = 'stale'
@@ -145,11 +145,14 @@ class Integration(unittest.IsolatedAsyncioTestCase):
             for tool in tools:
                 self.assertIsNotNone(tool.annotations)
                 self.assertTrue(tool.outputSchema)
+                self.assertEqual(tool.annotations.openWorldHint, tool.name == 'check_openai_media_models')
+            await self.call(c, 'check_openai_media_models', True, url='https://example.invalid')
+            await self.call(c, 'check_openai_media_models', True, input_type='image')
             state = await self.call(c,'get_connection_status')
             self.assertTrue(state['available'] and state['analysis_available'])
             self.assertFalse((await self.call(c,'get_processing_capabilities'))['paid_api_fallback'])
             self.host.project = None
-            self.assertIn('Open a project', await self.call(c,'get_active_project_context',True))
+            self.assertIn('library_project_id', await self.call(c,'get_active_project_context',True))
             self.host.project = self.folder
             self.host.choice = 'deny'
             await self.call(c,'get_active_project_context',True)
@@ -171,11 +174,64 @@ class Integration(unittest.IsolatedAsyncioTestCase):
             await asyncio.sleep(.25)
             await self.call(c,'get_existing_summary',True)
 
+    async def test_closed_local_edits_require_named_fresh_context(self):
+        other = fixture(self.folder.parent/'other')
+        self.host.library['second'] = other
+        self.host.details[other] = {'id':'demo'}
+        original = (self.folder/'project.json').read_bytes()
+        path = other/'project.json'
+        self.host.project = None
+        self.host.send(command='editor',open='no')
+        async with client() as c:
+            first, second = (await self.call(c,'list_projects'))['projects']
+            key = dict(library_project_id=second['library_project_id'])
+            read = await self.call(c,'get_project_details',**key)
+            self.host.choice = 'deny'
+            await self.call(c,'get_active_project_context',True,**key)
+            self.host.choice = 'session'
+            ctx = await self.call(c,'get_active_project_context',permissions=['write','results'],**key)
+            self.assertNotEqual(ctx['project_id'],read['project_id'])
+            self.assertTrue((await self.call(c,'get_connection_status'))['library_editing'])
+            args = {k:ctx[k] for k in ('project_id','project_revision','language')}
+            async def save(error, **target):
+                return await self.call(c,'save_generated_summary',error,summary='Only second',**args,**target)
+            await save(True)
+            await save(True,library_project_id=first['library_project_id'])
+            await save(True,open_project_id=first['library_project_id'],**key)
+            self.host.choice='deny'
+            await save(True,**key)
+            self.assertEqual(path.read_bytes(),original)
+            self.host.project=self.folder
+            self.host.send(command='editor',open='yes',active_local=False,has_local=False)
+            self.host.send(command='revoke_editors')
+            self.host.choice='once'
+            result=await save(False,**key)
+            self.assertNotEqual(result['project_revision'],ctx['project_revision'])
+            self.assertEqual(json.loads(path.read_bytes())['summary'],'Only second')
+            self.assertEqual((self.folder/'project.json').read_bytes(),original)
+            approvals=[e for e in self.host.history if e.get('confirm_save')]
+            self.assertEqual([e['library_target'] for e in approvals],['second','second'])
+            self.assertIn(contract.CONFLICT,await save(True,**key))
+            del self.host.library['second']
+            await self.call(c,'get_existing_summary',True)
+            await self.call(c,'get_active_project_context',True,**key)
+            self.assertEqual((self.folder/'project.json').read_bytes(),original)
+
+    async def test_closed_youtube_cannot_request_an_edit_context(self):
+        self.host.details[self.folder]={'source_type':'youtube'}
+        self.host.project=None
+        self.host.send(command='editor',open='no')
+        async with client() as c:
+            row,=(await self.call(c,'list_projects'))['projects']
+            self.assertEqual(await self.call(c,'get_active_project_context',True,
+                library_project_id=row['library_project_id']),contract.LOCAL_ONLY)
+            self.assertFalse(any(e['event']=='approve' for e in self.host.history))
+
     async def test_no_editor_read_discovery(self):
         self.host.project = None
         self.host.send(command='editor',open='no')
         async with client() as c:
-            self.assertEqual({t.name for t in (await c.list_tools()).tools},contract.APP_TOOLS)
+            self.assertEqual({t.name for t in (await c.list_tools()).tools},set(contract.TOOLS))
             self.assertFalse((await self.call(c,'get_connection_status'))['analysis_available'])
             self.host.choice = 'deny'
             await self.call(c,'list_projects',True)
@@ -194,7 +250,40 @@ class Integration(unittest.IsolatedAsyncioTestCase):
             await self.call(c,'get_active_project_context',True)
             self.host.send(command='editor',open='no')
             await asyncio.sleep(.1)
-            self.assertEqual({t.name for t in (await c.list_tools()).tools},contract.APP_TOOLS)
+            self.assertEqual({t.name for t in (await c.list_tools()).tools},set(contract.TOOLS))
+
+    async def test_cached_library_catalog_survives_editor_open_and_close(self):
+        path = self.analysis_fixture()
+        self.host.project = None
+        self.host.send(command='editor',open='no')
+        async with client() as c:
+            # This host snapshots discovery once and ignores all later notifications.
+            cached = {t.name for t in (await c.list_tools()).tools}
+            self.assertEqual(cached, set(contract.TOOLS))
+            self.assertFalse((await self.call(c,'get_connection_status'))['analysis_available'])
+            for name in cached - contract.APP_TOOLS:
+                self.assertEqual(await self.call(c,name,True),contract.NO_PROJECT)
+            await self.call(c,'list_projects')
+            self.host.project = self.folder
+            self.host.editors = {'window': self.folder}
+            self.host.send(command='editor',open='yes')
+            await asyncio.sleep(.1)
+            self.assertTrue((await self.call(c,'get_connection_status'))['analysis_available'])
+            item, = (await self.call(c,'list_projects',open_only=True))['projects']
+            target = dict(open_project_id=item['open_project_id'])
+            self.host.choice = 'deny'
+            await self.call(c,'get_active_project_context',True,**target)
+            self.host.choice = 'session'
+            run, params = await self.start_analysis(c,**target)
+            resource = await self.first_clip(c,run)
+            params['analysis_id'] = run['job_id']
+            await self.call(c,'save_generated_transcript',segments=[dict(start_ms=0,end_ms=1000,text='[Tone]')],**params)
+            saved = path.read_bytes()
+            self.host.send(command='editor',open='no')
+            await asyncio.sleep(.1)
+            await self.call(c,'get_video_resource',True,resource_id=resource)
+            await self.call(c,'save_generated_summary',True,summary='No editor',**params)
+            self.assertEqual(path.read_bytes(),saved)
 
     async def test_all_saved_reads_without_editor_are_nonmutating(self):
         path = self.folder/'project.json'
@@ -212,11 +301,13 @@ class Integration(unittest.IsolatedAsyncioTestCase):
         self.host.send(command='editor',open='no')
         async with client() as c:
             tools = (await c.list_tools()).tools
-            self.assertEqual(len(tools),16)
-            self.assertTrue(all(t.annotations.readOnlyHint for t in tools))
+            self.assertEqual({t.name for t in tools},set(contract.TOOLS))
+            self.assertEqual({t.name for t in tools if not t.annotations.readOnlyHint},
+                             contract.WRITES | contract.MEDIA | {'analyze_video','cancel_processing'})
+            self.assertEqual(len(contract.APP_TOOLS),17)
             self.assertTrue(contract.APP_TOOLS.isdisjoint(contract.WRITES | contract.MEDIA))
             self.assertEqual({t.name for t in tools if 'library_project_id' in t.inputSchema['properties']},
-                             contract.LIBRARY_READS)
+                             contract.LIBRARY_READS | contract.WRITES | {'get_active_project_context','analyze_video'})
             item, = (await self.call(c,'list_projects'))['projects']
             key = dict(library_project_id=item['library_project_id'])
             self.host.choice = 'deny'
@@ -286,14 +377,14 @@ class Integration(unittest.IsolatedAsyncioTestCase):
             self.assertNotIn('write',state['authorized'])
             self.assertFalse(state['analysis_available'])
             self.assertEqual({t.name for t in (await c.list_tools()).tools},
-                             contract.APP_TOOLS | {'get_active_project_context'})
+                             set(contract.TOOLS))
             self.assertEqual((await self.call(c,'get_existing_summary',**target))['summary'],'Closed project')
             await self.call(c,'get_existing_summary',True)
             for name in contract.WRITES | contract.MEDIA | {'analyze_video'}:
                 self.assertIn('read-only', await self.call(c,name,True))
             await self.call(c,'get_active_project_context',True)
             await self.call(c,'get_active_project_context',True,open_project_id=second['library_project_id'])
-            # A cached or directly connected client cannot bypass MCP discovery.
+            # A cached or directly connected client cannot bypass read-only enforcement.
             with subprocess.Popen([*CMD,'assistant-link'], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                   text=True, encoding='utf8') as relay:
                 def raw(name, args):
@@ -416,7 +507,7 @@ class Integration(unittest.IsolatedAsyncioTestCase):
             self.assertEqual((await self.call(c,'get_project_details',**key))['youtube_url'],link)
             self.assertEqual(await self.call(c,'get_processing_preferences',True,stage='summary',**key),contract.LOCAL_ONLY)
             self.assertTrue((await self.call(c,'get_connection_status'))['library_read_only'])
-            self.assertNotIn('analyze_video',{t.name for t in (await c.list_tools()).tools})
+            self.assertIn('analyze_video',{t.name for t in (await c.list_tools()).tools})
             for name in contract.WRITES | contract.MEDIA | {'analyze_video','get_video_resource'}:
                 await self.call(c,name,True)
             self.assertFalse(any(e['event'] in ('check','approve','saved','analysis','activity') for e in self.host.history))
@@ -583,16 +674,16 @@ class Integration(unittest.IsolatedAsyncioTestCase):
             if isinstance(getattr(message,'root',None),mcp.types.ToolListChangedNotification):
                 signals.put_nowait(True)
         async with client(receive) as c:
-            self.assertEqual(len((await c.list_tools()).tools),41)
+            self.assertEqual(len((await c.list_tools()).tools),42)
             self.host.send(command='editor',open='no')
-            await asyncio.wait_for(signals.get(),7)
-            self.assertEqual({t.name for t in (await c.list_tools()).tools},contract.APP_TOOLS)
+            await asyncio.sleep(.1)
+            self.assertEqual({t.name for t in (await c.list_tools()).tools},set(contract.TOOLS))
             await self.call(c,'save_generated_ocr',True)
             self.host.send(command='stop')
             await asyncio.wait_for(signals.get(),7)
             self.assertFalse((await c.list_tools()).tools)
             self.assertFalse(json.loads((await c.read_resource('vidistudio://connection/status')).contents[0].text)['available'])
-            for tool in contract.APP_TOOLS:
+            for tool in contract.TOOLS:
                 await self.call(c,tool,True)
 
     @unittest.skipIf(EXE,'Raw Python peers are deliberately refused by a frozen broker.')
@@ -675,7 +766,7 @@ class Integration(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(state['state'], 'library')
             self.assertIn('YouTube projects are readable', state['message'])
             self.assertTrue((await self.call(c,'get_processing_capabilities'))['local_video_projects_only'])
-            self.assertEqual({t.name for t in (await c.list_tools()).tools},contract.APP_TOOLS)
+            self.assertEqual({t.name for t in (await c.list_tools()).tools},set(contract.TOOLS))
             opened = (await self.call(c,'list_projects',open_only=True))['projects'][0]
             self.assertFalse(opened['processing_supported'])
             self.assertNotIn('open_project_id', opened)
@@ -943,15 +1034,29 @@ class Integration(unittest.IsolatedAsyncioTestCase):
         return item['resource_id']
 
     async def test_full_analysis_order_verified_saves_progress_and_provenance(self):
+        await self.check_analysis_order(False)
+
+    async def test_full_analysis_without_editor(self):
+        self.host.project=None
+        self.host.send(command='editor',open='no')
+        await self.check_analysis_order(True)
+
+    async def check_analysis_order(self, library):
         path = self.analysis_fixture()
         before = path.read_bytes()
         async with client() as c, client() as other:
-            run, params = await self.start_analysis(c)
+            target = {}
+            if library:
+                item, = (await self.call(c,'list_projects'))['projects']
+                target = dict(library_project_id=item['library_project_id'])
+                self.host.choice='once'
+            run, params = await self.start_analysis(c,**target)
             self.assertEqual(run['progress'],0)
             self.assertEqual(run,await self.call(c,'analyze_video',**params))
             self.assertEqual(path.read_bytes(),before)
             job = run['job_id']
-            await self.call(other,'get_active_project_context')
+            if not library:
+                await self.call(other,'get_active_project_context')
             await self.call(other,'get_processing_status',True,job_id=job)
             await self.call(other,'cancel_processing',True,job_id=job)
             row = dict(start_ms=0,end_ms=1000,text='[Tone]')
@@ -1269,10 +1374,23 @@ class Integration(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((self.folder/'project.json').read_bytes(),before)
 
     async def test_saved_versions_selection_segment_history_and_draft(self):
+        await self.check_segment_history(closed=False)
+
+    async def test_closed_local_saved_versions_and_segment_history(self):
+        await self.check_segment_history(closed=True)
+
+    async def check_segment_history(self, closed):
         path = self.folder/'project.json'
+        if closed:
+            self.host.project = None
+            self.host.send(command='editor',open='no')
         async with client() as c:
-            context = await self.call(c,'get_active_project_context',permissions=['transcript','results','write'])
-            ref = {k:context[k] for k in ('project_id','project_revision','language')}
+            target = {}
+            if closed:
+                row = (await self.call(c,'list_projects'))['projects'][0]
+                target['library_project_id'] = row['library_project_id']
+            context = await self.call(c,'get_active_project_context',permissions=['transcript','results','write'],**target)
+            ref = {k:context[k] for k in ('project_id','project_revision','language')} | target
             async def change(tool,**kwargs):
                 saved=await self.call(c,tool,**ref,**kwargs)
                 ref['project_revision']=saved['project_revision']
@@ -1283,7 +1401,7 @@ class Integration(unittest.IsolatedAsyncioTestCase):
                 a=await change('save_generated_'+kind,segments=rows)
                 self.assertFalse(a['can_undo'])
                 doc={key:ref[key] for key in ('project_id','project_revision')}
-                current=await self.call(c,'get_saved_result',kind=kind,result_id=a['result_id'],**doc)
+                current=await self.call(c,'get_saved_result',kind=kind,result_id=a['result_id'],**doc,**target)
                 edit=current['segments'][0]|{'text':'Revised'}
                 b=await change('update_'+('transcript' if kind=='transcript' else 'description')+'_segments',
                                base_result_id=a['result_id'],segments=[edit])
@@ -1293,13 +1411,13 @@ class Integration(unittest.IsolatedAsyncioTestCase):
                 await self.call(c,'update_'+('transcript' if kind=='transcript' else 'description')+'_segments',
                                 True,base_result_id=a['result_id'],segments=[edit],**ref)
                 before=path.read_bytes()
-                listing=await self.call(c,'list_saved_results',kind=kind,limit=1)
+                listing=await self.call(c,'list_saved_results',kind=kind,limit=1,**target)
                 self.assertEqual(listing['next_offset'],1)
                 self.assertEqual(listing['results'][0],b)
                 self.assertNotIn('Revised',str(listing))
                 for row,expected in [(a,'First'),(b,'Revised')]:
                     saved=await self.call(c,'get_saved_result',kind=kind,result_id=row['result_id'],
-                                           project_id=ref['project_id'],project_revision=ref['project_revision'])
+                                           project_id=ref['project_id'],project_revision=ref['project_revision'],**target)
                     self.assertEqual([s['text'] for s in saved['segments']],[expected,'Second'])
                 self.assertEqual(path.read_bytes(),before)
                 await self.call(c,'undo_segment_edit',True,kind=kind,result_id=a['result_id'],**ref)
@@ -1312,13 +1430,13 @@ class Integration(unittest.IsolatedAsyncioTestCase):
                 self.assertTrue(redo['can_undo'])
                 await change('select_saved_result',kind=kind,result_id=a['result_id'])
                 self.assertEqual(json.loads(path.read_bytes())[key][0]['text'],'First')
-                self.assertEqual((await self.call(c,'list_saved_results',kind=kind))['total'],4)
+                self.assertEqual((await self.call(c,'list_saved_results',kind=kind,**target))['total'],4)
             data=json.loads(path.read_bytes())
             draft=next(r.copy() for r in data['languageResults'] if r['kind']=='summary')
             draft.update(state='draft',id='private-draft',version=2)
             data['languageResults'].append(draft)
             path.write_text(json.dumps(data))
-            listed=await self.call(c,'list_saved_results',kind='summary')
+            listed=await self.call(c,'list_saved_results',kind='summary',**target)
             self.assertNotIn('private-draft',str(listed))
             ref['project_revision']=listed['project_revision']
             token=listed['results'][0]['result_id']
@@ -1326,7 +1444,7 @@ class Integration(unittest.IsolatedAsyncioTestCase):
             kept=await change('select_saved_result',kind='summary',result_id=token,keep_draft=True)
             self.assertTrue(kept['active'])
             self.assertEqual(kept['state'],'saved')
-            self.assertEqual((await self.call(c,'list_saved_results',kind='summary'))['total'],2)
+            self.assertEqual((await self.call(c,'list_saved_results',kind='summary',**target))['total'],2)
 
     async def test_analysis_cancel_and_conflict_keep_completed_work(self):
         path = self.analysis_fixture()
@@ -1420,6 +1538,8 @@ class Safety(unittest.TestCase):
                 self.assertFalse(job.folder.exists())
                 spawn.assert_not_called()
             job.result['state']='completed'
+            # Use an exact clock origin so fractional ticks do not round the boundary down.
+            job.last_used = 1000.0
             self.assertFalse(job.expired(job.last_used+299))
             self.assertTrue(job.expired(job.last_used+300))
             job.manual=True
@@ -1491,6 +1611,69 @@ class Safety(unittest.TestCase):
 
 @unittest.skipUnless(mcp, 'Requires the desktop build venv with MCP')
 class LocalInstall(unittest.TestCase):
+    def test_public_model_documentation(self):
+        import model_catalog
+        from assistant_broker import Broker
+        from contextlib import contextmanager
+        cards = {'models.md': '- [Unknown](https://example.invalid/prompt.md)\n- [Index](/api/docs/models/../private.md)'}
+        def add(name, inputs, extra=''):
+            cards['models.md'] += f'\n- [{name}](/api/docs/models/{name}.md)'
+            cards['models/'+name+'.md'] = (f'Model ID: \x60{name}\x60\n## Model details\n- Input modalities: {inputs}\n'
+                                           '- Output modalities: video, audio\n'+extra)
+        add('media', 'audio, text', '## Supported tools\n- video_read\n')
+        add('live', 'video, audio', '## Endpoints\n| Live | \x60v1/live/sessions\x60 | Supported |\n')
+        add('sound', 'audio, text', '## Unsupported tools\n- video_read\n')
+        add('visual', 'video')
+        add('images', 'image, text', 'Audio and video support. video_read\n')
+        add('mismatch', 'audio, video')
+        cards['models/mismatch.md'] = cards['models/live.md']
+        cards['models.md'] += '\n- [Missing](/api/docs/models/missing.md)'
+        looked_up = []
+        @contextmanager
+        def mock_docs(origin):
+            self.assertEqual(origin, 'https://developers.openai.com/api/docs/')
+            def read(path):
+                looked_up.append(path)
+                return cards.get(path, '')
+            yield read
+        broker = Broker.__new__(Broker)
+        broker.model_lookup = threading.Lock()
+        broker.model_catalog = None
+        session = mock.Mock()
+        def check(**query):
+            result, blob = broker.invoke(session, 'check_openai_media_models', query)
+            self.assertIsNone(blob)
+            return contract.MediaModelReport.model_validate(result)
+        with mock.patch.object(model_catalog, 'public_cards', mock_docs):
+            report = check()
+            self.assertFalse(report.cached)
+            self.assertEqual(report.verified_count, 5)
+            self.assertEqual(report.unverified, ['mismatch', 'missing'])
+            self.assertEqual([m.model_id for m in report.models], ['media','live'])
+            self.assertTrue(report.models[0].video_read and not report.models[0].video_input)
+            self.assertTrue(report.models[1].live_video and report.models[1].video_input)
+            self.assertTrue(report.models[0].source.endswith('/models/media'))
+            for key, expected in [('audio',['media','live','sound']), ('video',['media','live','visual']),
+                                  ('direct_both',['live']), ('either',['media','live','sound','visual'])]:
+                again = check(input_type=key)
+                self.assertTrue(again.cached)
+                self.assertEqual([m.model_id for m in again.models], expected)
+            self.assertCountEqual(looked_up, [*cards,'models/missing.md'])
+            cards.clear()
+            with self.assertRaisesRegex(contract.Failure,'unknown'):
+                check(refresh=True)
+            broker.catalog_expires = 0
+            with self.assertRaises(contract.Failure):
+                check()
+
+    def test_settings_tool_descriptions(self):
+        from assistant_setup import TOOL_DESCRIPTIONS, TOOLS
+        self.assertEqual(set(TOOLS), set(TOOL_DESCRIPTIONS))
+        self.assertEqual(len(TOOLS), len(set(TOOL_DESCRIPTIONS.values())))
+        for text in TOOL_DESCRIPTIONS.values():
+            self.assertTrue(0 < len(text) <= 42 and text.endswith('.') and len(text.splitlines()) == 1)
+        self.assertEqual(TOOL_DESCRIPTIONS['list_projects'], 'Share the All Projects list.')
+
     def setUp(self):
         import assistant_setup as setup
         self.module=setup
@@ -1534,7 +1717,7 @@ class LocalInstall(unittest.TestCase):
         self.assertEqual(self.status()['action'],'Install Local Plugin')
 
     def test_offline_install_is_idempotent(self):
-        self.assertEqual(self.status()['tools'],41)
+        self.assertEqual(self.status()['tools'],42)
         self.assertFalse(self.registry.exists())
         self.assertEqual(self.status()['action'],'Install Local Plugin')
         self.assertEqual(self.status(True)['action'],'')

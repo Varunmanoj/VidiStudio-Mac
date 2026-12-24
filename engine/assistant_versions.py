@@ -269,7 +269,7 @@ def apply(project, name, req, authorize):
     if name in ('list_saved_results','get_saved_result','list_target_languages'):
         return read(project,name,req)
     if project.read_only:
-        raise Failure('Select an open local editor before changing a saved result.')
+        raise Failure('Select a local video project with get_active_project_context and its library_project_id before changing a saved result.')
     if req.project_id != project.handle or req.project_revision != project.rev:
         raise Failure(CONFLICT)
     code=language(req.language)

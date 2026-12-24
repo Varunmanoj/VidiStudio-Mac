@@ -128,7 +128,7 @@ def check(source):
         assert all(t in instructions for t in ('saved_languages', 'first available category', 'Auto',
                                               'get_saved_result', 'saved language', 'Markdown', 'Avoid code blocks'))
         assert all(t in instructions for t in ('multiple_projects', 'open_only=true', 'open_project_id', 'Stop and wait',
-                                              'Editing and video processing require an open local video project.', 'local_editor_open', 'processing_supported',
+                                              'Only local video projects support editing and video processing.', 'No editor is required.', 'every save or update', 'local_editor_open', 'processing_supported',
                                               'open_only=false', 'library_project_id', 'get_project_details', 'read_supported=true',
                                               'youtube_url', 'youtube_metadata',
                                               'get_transcript', 'get_existing_summary', 'get_audio_descriptions'))

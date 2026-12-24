@@ -15,7 +15,7 @@ final class ConnectedAssistants {
     private struct Event: Decodable {
         let event: String
         var pid: Int?
-        var request, status, session, project, tool, path, state: String?
+        var request, status, session, project, tool, path, folder, state: String?
         var sessions: [Session]?
         var permissions: [String]?
         var elapsed, offset, limit: Int?
@@ -28,18 +28,29 @@ final class ConnectedAssistants {
                      "results":"Descriptions, summary and screen text"]
         return keys.compactMap { names[$0] }.joined(separator: ", ")
     }
+    // Only the native prompt can remember permissions. Never persist handles,
+    // tickets, editor selections or caller-supplied project data.
+    private static let permissionKey = "assistantAlwaysAllowed.v1"
+    private(set) var remembered = Set(UserDefaults.standard.stringArray(forKey: permissionKey) ?? [])
+    func resetPermissions() {
+        remembered.removeAll()
+        UserDefaults.standard.removeObject(forKey: Self.permissionKey)
+        revokeAll()
+        AccessibilityNotification.Announcement("Assistant permissions reset").post()
+    }
     struct ToolReport: Decodable, Sendable {
         let tools, gallery: Int
         let plugin, action: String
         let cached: Bool
         let library_tools, editor_tools: [String]
+        let tool_descriptions: [String: String]
         let error: String?
     }
     private(set) var toolReport: ToolReport?
     private(set) var checking = false
     var toolStatus: String {
         guard let report = toolReport, report.tools > 0 else { return checking ? "Checking…" : "Tools unavailable" }
-        let count = ready ? (hasLocalEditor ? report.tools : report.gallery) : 0
+        let count = ready ? report.tools : 0
         return "\(count) available · \(report.tools) built in"
     }
     var pluginStatus: String { checking ? "Checking…" : (toolReport?.plugin ?? "Check failed") }
@@ -71,7 +82,7 @@ final class ConnectedAssistants {
                     return try JSONDecoder().decode(ToolReport.self, from: data)
                 } catch { return nil }
             }.value
-            if remove { revokeAll() }
+            if remove { resetPermissions() }
             toolReport = report
             checking = false
             AccessibilityNotification.Announcement("MCP tools, \(toolStatus). Local plugin, \(pluginStatus). Desktop client, \(clientStatus).").post()
@@ -93,8 +104,13 @@ final class ConnectedAssistants {
         analysisRunning = false
     }
     private func analysisUpdate(_ e: Event) {
-        guard let session = e.session, let text = e.status, e.project == project?.id,
-              activeLocal, sessions.contains(where: { $0.id == session }) else { return }
+        guard let session = e.session, let text = e.status,
+              sessions.contains(where: { $0.id == session }) else { return }
+        guard activeLocal, e.project == project?.id, e.folder == project?.folder?.path else {
+            activity = text
+            AccessibilityNotification.Announcement(text).post()
+            return
+        }
         analysisSession = session
         analysisMessage = text
         analysisRunning = e.state == "running"
@@ -169,7 +185,7 @@ final class ConnectedAssistants {
         return entries
     }
 
-    private func authorizeLibraryRead(_ e: Event) {
+    private func authorizeLibrary(_ e: Event) {
         guard let request = e.request else { return }
         guard let token = e.library_target, !token.isEmpty,
               let entry = libraryEntries().first(where: { $0.token == token }),
@@ -177,16 +193,27 @@ final class ConnectedAssistants {
             send(["reply":request, "choice":"stale"])
             return
         }
+        let editing = e.event == "check" || e.event == "approve"
+        if editing && entry.source != "local" {
+            send(["reply":request, "choice":"unsupported"])
+            return
+        }
+        func available() -> Bool {
+            guard editing else { return true }
+            return library?.busy == false && editors.filter { $0.folder == folder }.allSatisfy {
+                $0.projectID == entry.project.id && $0.available && $0.project.map(Self.source) == "local"
+            }
+        }
         let allowed: Set<String> = ["metadata", "transcript", "results", entry.source == "youtube" ? "youtube_details" : "prompts"]
-        guard approval == nil, e.target == nil, e.confirm_save != true,
-              Set(e.permissions ?? []).isSubset(of: allowed) else {
+        guard approval == nil, e.target == nil, available(),
+              editing || (e.confirm_save != true && Set(e.permissions ?? []).isSubset(of: allowed)) else {
             send(["reply":request, "choice":"deny"])
             return
         }
         var choice = "allow"
-        if e.event == "library_approve" {
+        if e.event == "library_approve" || e.event == "approve" {
             choice = confirm(e, entry.project, libraryLabel: entry.label)
-            guard libraryEntries().contains(where: { $0.token == token }) else {
+            guard libraryEntries().contains(where: { $0.token == token }), available() else {
                 send(["reply":request, "choice":"stale"])
                 return
             }
@@ -238,7 +265,7 @@ final class ConnectedAssistants {
     private var hasLocalEditor: Bool { editors.contains { $0.project.map { Self.source($0) == "local" } == true } }
     private var activeLocal: Bool { project.map { Self.source($0) == "local" } == true }
     var mediaStatus: String {
-        if project != nil && !activeLocal { return "Editing and video processing require an open local video project." }
+        if project != nil && !activeLocal { return "Only local video projects support editing and video processing." }
         return canPrepare ? "Local video, audio and frames" : "Unavailable"
     }
     var canPrepare: Bool { ready && available && activeLocal }
@@ -391,8 +418,9 @@ final class ConnectedAssistants {
             if let analysisMessage { activity = analysisMessage + " " + activity }
             AccessibilityNotification.Announcement(activity).post()
         case "saved":
-            guard e.project == project?.id else { break }
-            active?.model?.reload()
+            for item in editors where item.projectID == e.project && item.folder.path == e.folder && item.available {
+                item.model?.reload()
+            }
             library?.reload()
             if e.status != nil { analysisUpdate(e); break }
             clearAnalysis()
@@ -432,8 +460,9 @@ final class ConnectedAssistants {
                 send(["reply":request, "choice":choice, "projects":page, "total":listed.count])
             }
         case "library_check", "library_approve":
-            authorizeLibraryRead(e)
+            authorizeLibrary(e)
         case "check", "approve":
+            if e.library_target != nil { authorizeLibrary(e); return }
             guard let request = e.request else { return }
             var reply = ["reply":request, "choice":"deny"]
             // With several windows the broker must name a current editor, even on a cached call.
@@ -461,13 +490,17 @@ final class ConnectedAssistants {
         }
     }
     private func confirm(_ e: Event, _ project: StudioProject?, libraryLabel: String? = nil) -> String {
+        let requested = Set(e.permissions ?? [])
+        guard !requested.isEmpty, requested.allSatisfy({ !Self.permissionNames([$0]).isEmpty }) else { return "deny" }
+        let missing = e.confirm_save == true ? requested : requested.subtracting(remembered)
+        if missing.isEmpty { return "session" }
         let alert = NSAlert()
         approval = alert
         defer { approval = nil }
         announce("Awaiting authorization")
-        let label = self.choices.first { $0.id == e.target }?.label ?? project?.name ?? ""
+        let label = libraryLabel ?? self.choices.first { $0.id == e.target }?.label ?? project?.name ?? ""
         let operation = e.operation?.components(separatedBy: " · ") ?? []
-        if let libraryLabel {
+        if let libraryLabel, e.event == "library_approve" {
             alert.messageText = "Allow read-only access to \(libraryLabel)?"
         } else if let action = operation.first, e.confirm_save == true {
             alert.messageText = "\(action) in \(label)?"
@@ -479,9 +512,13 @@ final class ConnectedAssistants {
         } else if project != nil { alert.messageText = "Allow access to \(label)?" }
         else { alert.messageText = e.open_only == true ? "Share open projects list?" : "Share All Projects list?" }
         let detail = operation.isEmpty ? "" : operation.dropFirst().joined(separator: " · ") + "\n\n"
-        alert.informativeText = detail + "Local Vidi Studio bridge (PID \(e.pid ?? 0)). Assistant identity unverified.\n\n\(Self.permissionNames(e.permissions ?? []))\n\nYour provider may process shared content online. Session lasts up to 30 minutes."
+        alert.informativeText = detail + "Local Vidi Studio bridge (PID \(e.pid ?? 0)). Assistant identity unverified.\n\n\(Self.permissionNames(missing.sorted()))\n\nYour provider may process shared content online. Session lasts up to 30 minutes."
         var choices = [("Deny","deny","xmark.circle"), ("Allow Once","once","checkmark.circle")]
-        if e.confirm_save != true { choices.append(("Allow for Session","session","clock")) }
+        if e.confirm_save != true {
+            alert.informativeText += "\n\nAlways Allow shares these permissions with all local assistants across projects on this device until reset."
+            choices.append(("Allow for Session","session","clock"))
+            choices.append(("Always Allow","always","checkmark.shield"))
+        }
         for (index, choice) in choices.enumerated() {
             let button = alert.addButton(withTitle: choice.0)
             let menu = NSMenu()
@@ -505,6 +542,11 @@ final class ConnectedAssistants {
         previous?.makeKey()
         let choice = choices.indices.contains(result) ? choices[result].1 : "deny"
         announce(choice == "deny" ? "Access denied" : project == nil ? "Project list authorized" : "Project authorized")
+        if choice == "always" {
+            remembered.formUnion(missing)
+            UserDefaults.standard.set(remembered.sorted(), forKey: Self.permissionKey)
+            return "session"
+        }
         return choice
     }
 }
@@ -515,11 +557,11 @@ struct AssistantSettings: View {
     private let service = ConnectedAssistants.shared
     @State private var confirmingInstall = false
     @State private var deleting = false
-    @State private var toolsExpanded = false
+    @State var toolsExpanded = false
     private var installed: Bool { service.toolReport?.plugin.hasPrefix("Installed locally") == true }
     @FocusState private var setupFocus: String?
     static let prompts = [
-        ("Analyze This Video", "Analyze this local video in Vidi Studio. If several projects are open, ask which one first. Use my saved developer prompts and project language at each step. Save a verbatim timed transcript, then use it with the video for a Markdown summary without timestamps. Use both saved results to describe visuals in gaps between speech and lyrics. Update me after each save."),
+        ("Analyze This Video", "Analyze this local video in Vidi Studio. Ask which local project to use if unclear. Use my saved developer prompts and project language at each step. Save a verbatim timed transcript, then use it with the video for a Markdown summary without timestamps. Use both saved results to describe visuals in gaps between speech and lyrics. Update me after each save."),
         ("All Projects", "List my Vidi Studio projects by name and source type. Ask which local or YouTube project to read, then show its saved transcript, summary and audio descriptions without opening an editor or generating anything."),
         ("Transcript", "Use my saved Vidi Studio Transcript prompt and project language. Listen to the full local video and transcribe only spoken words verbatim, with precise start and end times. Flag unclear speech for review. Show me the draft before saving."),
         ("Descriptions", "Use my saved Vidi Studio Audio Descriptions prompt and project language. Watch the local video and use the saved transcript and summary. Draft concise, present-tense descriptions of visible actions in gaps between speech and sung lyrics. Check the timing before saving."),
@@ -529,7 +571,7 @@ struct AssistantSettings: View {
         ("Saved Results", "Show my Vidi Studio transcript versions and compare the two latest ones. Keep my current version selected."),
         ("Copy Results", "Copy selected Vidi Studio segments without translating. Ask which version and segments to use, then show me the target languages."),
         ("Copy and Translate", "Translate my saved transcript, summary and audio descriptions in Vidi Studio. Show me the language list and wait for my choice. Keep the original versions and timings."),
-        ("Attachment", "Use my saved Vidi Studio Transcript prompt for the attached video. Confirm it matches the open local project and its language. Draft verbatim speech with precise start and end times for review.")
+        ("Attachment", "Use my saved Vidi Studio Transcript prompt for the attached video. Confirm it matches the chosen local project and its language. Draft verbatim speech with precise start and end times for review.")
     ]
     static func action(_ id: String, _ title: String, _ icon: String, enabled: Bool = true, run: @escaping () -> Void) -> some View {
         let perform = { if enabled { run() } }
@@ -581,6 +623,14 @@ struct AssistantSettings: View {
                     }
                 }
             }
+            if !service.remembered.isEmpty {
+                Text("Always Allow · " + ConnectedAssistants.permissionNames(service.remembered.sorted()))
+                    .fixedSize(horizontal: false, vertical: true)
+                Self.action("assistant-reset-permissions", "Reset Assistant Permissions", "arrow.counterclockwise") {
+                    service.resetPermissions()
+                    setupFocus = installed ? "delete" : "install"
+                }
+            }
             if let error = service.toolReport?.error { Text(error) }
             if confirmingInstall {
                 Text(deleting ? "Delete the Vidi Studio plugin and end current access? Your projects will stay on this computer." : "Install Vidi Studio and nine skills for local AI assistants?")
@@ -598,7 +648,7 @@ struct AssistantSettings: View {
             DisclosureGroup(isExpanded: $toolsExpanded) {
                 if let report = service.toolReport {
                     toolList("All Projects", report.library_tools)
-                    toolList("Local video editor", report.editor_tools)
+                    toolList("Local video projects", report.editor_tools)
                 }
             } label: {
                 LabeledContent("MCP tools") { Text(service.toolStatus) }.accessibilityIdentifier("assistant-tools")
@@ -631,12 +681,37 @@ struct AssistantSettings: View {
     @ViewBuilder private func toolList(_ label: String, _ names: [String]) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             Text(label).font(.headline).accessibilityAddTraits(.isHeader)
-            assistantGrid(names.count) { index in
-                Text(names[index].replacingOccurrences(of: "_", with: " ").capitalized)
-                    .fixedSize(horizontal: false, vertical: true)
+            toolRow("Tool", "Description").fontWeight(.semibold)
+            ForEach(names, id: \.self) { name in
+                let display = name.replacingOccurrences(of: "_", with: " ").capitalized
+                    .replacingOccurrences(of: "Ocr", with: "OCR").replacingOccurrences(of: "Openai", with: "OpenAI")
+                let description = service.toolReport?.tool_descriptions[name] ?? ""
+                let copyName = { copy(name) }
+                Button(action: copyName) {
+                    toolRow(display, description)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("assistant-tool-" + name)
+                .accessibilityLabel("\(display). \(description) Copy tool name.")
+                .help("Copy \(name)")
+                .contextMenu {
+                    Button("Copy Tool Name", systemImage: "doc.on.doc", action: copyName)
+                }
+                if name != names.last { Divider() }
             }
         }
         .padding(.vertical, 6)
+    }
+
+    private func toolRow(_ name: String, _ description: String) -> some View {
+        HStack(alignment: .top, spacing: 20) {
+            Text(name).frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
+            Text(description).frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
+        }
+        .multilineTextAlignment(.leading)
+        .fixedSize(horizontal: false, vertical: true)
+        .padding(.horizontal, 4)
     }
 
     private func assistantGrid<Cell: View>(_ count: Int, @ViewBuilder cell: @escaping (Int) -> Cell) -> some View {
